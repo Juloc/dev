@@ -1,0 +1,18 @@
+# Die Texte der App. Schritt 0: fünf leere Seiten, die sagen, was dort stehen wird.
+nav.overview = Übersicht
+nav.queue = Warteschlange
+nav.envs = Umgebungen
+nav.chats = Chats
+nav.pc = PC
+overview.title = Übersicht
+overview.text = Hier siehst du später Last, Platte und Zustand der Entwicklungsmaschine auf einen Blick.
+queue.title = Warteschlange
+queue.text = Hier siehst du später die wartenden und laufenden schweren Aufgaben und kannst eine oder alle anhalten.
+envs.title = Umgebungen
+envs.text = Hier siehst du später die Testumgebungen der Apps, startest und stoppst sie und setzt ihre Grenzen.
+chats.title = Chats
+chats.text = Hier siehst du später, was die Claude-Code-Chats tun, und öffnest ihren Remote-Control-Link.
+pc.title = PC
+pc.text = Hier siehst du später den Windows-PC, ob er an ist, und die Aufgaben, die darauf laufen.
+hint.saved = Gespeichert.
+connect.scope.demo = Die Demo lesen (die Start-App hat nichts dahinter; das zeigt nur, wie eine App ein Recht formuliert)

@@ -1,3 +1,3 @@
 # State
 
-Plan stands (docs/PLAN.md, the owner's answers in section 8). Next: step 0, the repository from the base. Nothing built yet.
+Plan stands (docs/PLAN.md, the owner's answers in section 8). Step 0 is built on branch `step-0` (not merged, the chief reviews first): the app skeleton made by `scripts/new-app.sh dev` from base 1.4.0 (a copy in `base/`), the example list feature removed, and five empty German pages (Übersicht, Warteschlange, Umgebungen, Chats, PC) in the menu, each with one sentence about what will be there. One administrator: the first account comes from the setup code in `docker compose logs app`; further people only by an invitation of an administrator, there is no self sign-up (base AUTH-11). The app has no table and no service of its own yet. Next: step 1, the gate read only.

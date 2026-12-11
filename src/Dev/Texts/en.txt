@@ -1,0 +1,18 @@
+# The texts of the app. Step 0: five empty pages that say what will be there.
+nav.overview = Overview
+nav.queue = Queue
+nav.envs = Environments
+nav.chats = Chats
+nav.pc = PC
+overview.title = Overview
+overview.text = Here you will see the load, the disk and the state of the development machine at a glance.
+queue.title = Queue
+queue.text = Here you will see the waiting and running heavy jobs and can stop one or all of them.
+envs.title = Environments
+envs.text = Here you will see the test environments of the apps, start and stop them and set their limits.
+chats.title = Chats
+chats.text = Here you will see what the Claude Code chats are doing and open their Remote Control link.
+pc.title = PC
+pc.text = Here you will see the Windows PC, whether it is on, and the jobs that run on it.
+hint.saved = Saved.
+connect.scope.demo = Read the demo (the start app has nothing behind it; this only shows how an app words a right)
