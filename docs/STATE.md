@@ -1,3 +1,3 @@
 # State
 
-Plan written (docs/PLAN.md), nothing built. Waiting for the owner's answers to the four questions at the end of the plan. Building starts after the 1.0 apps.
+Plan stands (docs/PLAN.md, the owner's answers in section 8). Next: step 0, the repository from the base. Nothing built yet.

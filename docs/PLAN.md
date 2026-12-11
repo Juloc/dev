@@ -1,6 +1,6 @@
 # Dev: plan
 
-State: plan only, nothing built. Building starts after the 1.0 apps (desktop, remote, todo, calendar, finance, school-notes, caddy, pages), so they do not wait. The open questions are at the end.
+State: plan, nothing built. The owner's answers of 2026-12-11 are in section 8; building starts now, beside the 1.0 apps, which other chats build.
 
 ## 1. What the app is for
 
@@ -138,9 +138,9 @@ Each step is a slice on its own branch, built by Sonnet, reviewed by Opus (C-20)
 
 Each step needs a new image of the dev container for its in-container parts; the owner switches images himself (dev-container decision of 2026-12-06).
 
-## 8. Open questions (asked on 2026-12-11)
+## 8. The owner's answers (2026-12-11)
 
-1. Start: after the 1.0 apps as planned, or the PC jobs (step 4) earlier as a plain script?
-2. Where the app runs: own small stack on the Docker VM, or inside the dev container?
-3. Waking the PC: automatic when the queue is long, only by a button, or never?
-4. Claude on the PC: only heavy jobs go there, or also Claude sessions over the desktop app's SSH?
+1. **Start now**, beside the 1.0 apps (other chats build those).
+2. **Own small stack** on the Docker VM.
+3. **Wake the PC automatically** when the queue is long (through Rechner / the JulOS agent); switching it off stays the owner's.
+4. **Claude chats on the PC too**: besides the heavy jobs, the owner can run Claude sessions directly on the PC over the desktop app's SSH sessions (section 3). The PC setup script therefore also installs Claude Code in WSL and an ssh login for the desktop app; the PC page lists those sessions' state through the same status hook, sent back over the job link.
