@@ -1,0 +1,11 @@
+using Base.Ui;
+
+namespace Dev;
+
+/// <summary>An empty page of step 0: it says what will be here. The content comes with a later step of the plan.</summary>
+[Page("/pc", Permissions.Session)]
+public sealed class PcPage : Page
+{
+    public override void Define(PageBody page) =>
+        page.Title("pc.title").Add(new El(Tag.P, new T("pc.text")));
+}
