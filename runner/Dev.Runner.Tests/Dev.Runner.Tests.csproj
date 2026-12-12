@@ -10,6 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
-    <ProjectReference Include="..\..\src\Dev.Runner\Dev.Runner.csproj" />
+    <ProjectReference Include="..\Dev.Runner\Dev.Runner.csproj" />
   </ItemGroup>
 </Project>

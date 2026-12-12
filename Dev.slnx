@@ -1,11 +1,11 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Dev/Dev.csproj" />
-    <Project Path="src/Dev.Runner/Dev.Runner.csproj" />
+    <Project Path="runner/Dev.Runner/Dev.Runner.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Dev.Tests/Dev.Tests.csproj" />
-    <Project Path="tests/Dev.Runner.Tests/Dev.Runner.Tests.csproj" />
+    <Project Path="runner/Dev.Runner.Tests/Dev.Runner.Tests.csproj" />
   </Folder>
   <Folder Name="/base/">
     <Project Path="base/src/Base.Accounts/Base.Accounts.csproj" />

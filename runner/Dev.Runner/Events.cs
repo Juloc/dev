@@ -110,14 +110,14 @@ public static class HookRecorder
     }
 
     /// <summary>The entry of "Dev.Runner hook &lt;uuid&gt;". Always returns 0: a failing hook must never block Claude Code.</summary>
-    public static int Run(string[] args, TextReader stdin, Func<string, string?> env)
+    public static int Run(string[] args, TextReader stdin, Func<string, string?> env, TimeProvider? clock = null)
     {
         try
         {
             if (args.Length < 1 || !Guid.TryParse(args[0], out var id) || env("RUNNER_STATE") is not { Length: > 0 } state) return 0;
             var input = stdin.ReadToEnd();
             if (input.Length > 4_000_000) input = input[..4_000_000];
-            Append(state, id, BuildLine(input, DateTimeOffset.UtcNow));
+            Append(state, id, BuildLine(input, (clock ?? TimeProvider.System).GetUtcNow()));
         }
         catch (Exception) { }
         return 0;

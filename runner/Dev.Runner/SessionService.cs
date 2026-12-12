@@ -9,7 +9,7 @@ public sealed record SessionInfo(Guid Id, string Project, string Account, string
 public sealed record StartRequest(string? Project, string? Account, string? Prompt, string? Name);
 
 /// <summary>Starts and stops the sessions. State lives in files under RUNNER_STATE, so a restart of the runner loses nothing.</summary>
-public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCommandPrefix)
+public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCommandPrefix, TimeProvider clock)
 {
     readonly object _gate = new();
     string MetaDir => Path.Combine(config.StateDir, "meta");
@@ -70,7 +70,7 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
                 File.Delete(SettingsPath(id));
                 throw new ApiException(500, "start_failed", "tmux could not start the session: " + output.Trim());
             }
-            var meta = new SessionMeta(id, req.Project!, req.Account!, name, tmuxName, DateTimeOffset.UtcNow, false);
+            var meta = new SessionMeta(id, req.Project!, req.Account!, name, tmuxName, clock.GetUtcNow(), false);
             File.WriteAllText(MetaPath(id), JsonSerializer.Serialize(meta));
             return Info(meta, tmux.Alive());
         }

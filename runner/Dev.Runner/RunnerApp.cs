@@ -18,7 +18,7 @@ public static class RunnerApp
         builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = MaxBody);
         builder.Logging.ClearProviders();
         var app = builder.Build();
-        var sessions = new SessionService(config, new Tmux(config), hookCommandPrefix);
+        var sessions = new SessionService(config, new Tmux(config), hookCommandPrefix, TimeProvider.System);
 
         app.Use(async (ctx, next) =>
         {
