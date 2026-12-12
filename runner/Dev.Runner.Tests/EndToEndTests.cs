@@ -66,6 +66,18 @@ public sealed class EndToEndTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Projects_lists_only_real_kebab_folders_sorted()
+    {
+        var projects = Path.Combine(_root, "projects");
+        Directory.CreateDirectory(Path.Combine(projects, "alpha-app"));
+        Directory.CreateDirectory(Path.Combine(projects, "Not_Kebab"));
+        File.WriteAllText(Path.Combine(projects, "a-file"), "x");
+        Directory.CreateSymbolicLink(Path.Combine(projects, "escape"), _accounts);
+        var list = (await J(await _http.GetAsync("/v1/projects"))).GetProperty("projects").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Equal(["alpha-app", "demo-app"], list);
+    }
+
+    [Fact]
     public async Task Bad_input_is_refused_with_stable_codes()
     {
         async Task<(HttpStatusCode, string)> Post(object o)

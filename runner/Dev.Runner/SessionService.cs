@@ -20,6 +20,22 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
         !Directory.Exists(config.AccountsRoot) ? [] :
         Directory.EnumerateDirectories(config.AccountsRoot).Select(Path.GetFileName).Where(Validation.IsKebab).Select(n => n!).Order().ToList();
 
+    /// <summary>The kebab-case folders directly under the projects root (links leaving the root are left out), sorted, at most 200.</summary>
+    public IReadOnlyList<string> Projects()
+    {
+        if (!Directory.Exists(config.ProjectsRoot)) return [];
+        var list = new List<string>();
+        foreach (var dir in Directory.EnumerateDirectories(config.ProjectsRoot))
+        {
+            var name = Path.GetFileName(dir);
+            if (!Validation.IsKebab(name)) continue;
+            try { Validation.Folder(name, config.ProjectsRoot, "invalid_project", "the project"); }
+            catch (ApiException) { continue; }
+            list.Add(name);
+        }
+        return list.Order(StringComparer.Ordinal).Take(200).ToList();
+    }
+
     /// <summary>The settings file of a session: one command hook per event, each runs "&lt;runner&gt; hook &lt;uuid&gt;".</summary>
     public static string BuildSettings(string hookCommandPrefix, Guid id)
     {
