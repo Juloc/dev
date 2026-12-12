@@ -17,3 +17,4 @@ secret.key
 install.json
 shots/
 core.[0-9]*
+!linux/rootfs/usr/local/bin/
