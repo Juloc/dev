@@ -56,8 +56,8 @@ public static class DevHost
         configure?.Invoke(builder);
         var definition = options is null ? Options : options(Options);
         builder.AddBase(definition);
-        // the link to the werkstatt runner: one named client without redirects (the key is never sent to where a redirect leads), the finder of address and key, and the client itself
-        builder.Services.AddHttpClient(RunnerClient.ClientName).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5) });
+        // the link to the werkstatt runner: one named client without redirects, proxy or cookies (the key is never sent to where a redirect leads) and with a guarded connection (no link-local address, RunnerGuard), the finder of address and key, and the client itself
+        builder.Services.AddHttpClient(RunnerClient.ClientName).ConfigureHttpClient(h => h.Timeout = RunnerClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
         builder.Services.AddSingleton<RunnerLink>();
         builder.Services.AddSingleton<IRunnerClient, RunnerClient>();   // not TryAdd: a test puts a runner in memory after this
         var app = builder.Build();

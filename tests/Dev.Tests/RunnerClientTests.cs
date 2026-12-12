@@ -134,4 +134,82 @@ public class RunnerClientTests
         Assert.DoesNotContain(Key, Access.ToString());
         Assert.DoesNotContain(Key, new Dev.Sessions.RunnerKeyMade(Key, "abc").ToString());
     }
+
+    [Fact]
+    public async Task Io_and_invalid_operation_failures_become_offline_without_the_key()
+    {
+        var (io, _) = Make((_, _) => throw new IOException("broken with " + Key));
+        var a = await io.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, a.Code);
+        Assert.DoesNotContain(Key, a.Code + a.Detail);
+        var (op, _) = Make((_, _) => throw new InvalidOperationException("bad " + Key));
+        var b = await op.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, b.Code);
+        Assert.DoesNotContain(Key, b.Code + b.Detail);
+    }
+
+    [Theory]
+    [InlineData("""{"events":[{"n":1,"event":"a"},{"n":1,"event":"b"}]}""")]
+    [InlineData("""{"events":[{"n":3,"event":"a"},{"n":2,"event":"b"}]}""")]
+    [InlineData("""{"events":[{"n":-1,"event":"a"}]}""")]
+    [InlineData("""{"events":[{"n":2147483648,"event":"a"}]}""")]
+    [InlineData("""{"events":[{"n":0,"event":"a"}]}""")]
+    public async Task A_page_of_events_whose_numbers_do_not_rise_or_fit_is_a_bad_answer(string body)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json(body)));
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.EventsAsync(Access, Guid.NewGuid(), 0, default)).Code);
+    }
+
+    [Fact]
+    public async Task A_page_of_events_must_start_above_the_number_asked_for()
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json("""{"events":[{"n":5,"event":"a"},{"n":6,"event":"b"}]}""")));
+        Assert.True((await client.EventsAsync(Access, Guid.NewGuid(), 4, default)).Ok);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.EventsAsync(Access, Guid.NewGuid(), 5, default)).Code);
+    }
+
+    [Theory]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("169.254.0.1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("0.1.2.3", false)]
+    [InlineData("::", false)]
+    [InlineData("224.0.0.1", false)]
+    [InlineData("ff02::1", false)]
+    [InlineData("::ffff:169.254.169.254", false)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("192.168.1.5", true)]
+    [InlineData("192.0.2.10", true)]
+    [InlineData("fd12::1", true)]
+    public void The_guard_refuses_link_local_unspecified_and_multicast_only(string address, bool allowed) =>
+        Assert.Equal(allowed, RunnerGuard.Allowed(System.Net.IPAddress.Parse(address)));
+
+    [Fact]
+    public async Task The_guarded_connection_refuses_a_link_local_address_and_reaches_loopback()
+    {
+        using var handler = RunnerGuard.CreateHandler();
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync("http://169.254.169.254/"));
+
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var serve = Task.Run(async () =>
+            {
+                using var socket = await listener.AcceptTcpClientAsync();
+                var stream = socket.GetStream();
+                var buffer = new byte[4096];
+                _ = await stream.ReadAsync(buffer);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"));
+            });
+            Assert.Equal("ok", await http.GetStringAsync($"http://127.0.0.1:{port}/"));
+            await serve;
+        }
+        finally { listener.Stop(); }
+    }
 }

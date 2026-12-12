@@ -44,6 +44,10 @@ public sealed class RunnerLink(SettingsStore store, SecretBox box)
     public Task SaveKeyAsync(string key, CancellationToken ct) =>
         store.SetInstanceAsync(RunnerSettingRules.Key, System.Text.Json.JsonSerializer.Serialize(Convert.ToBase64String(box.Encrypt(key, Owner))), ct);
 
+    /// <summary>Stores the address (already checked by <see cref="RunnerSettingRules.NormalizeUrl"/>; empty means no runner).</summary>
+    public Task SaveUrlAsync(string url, CancellationToken ct) =>
+        store.SetInstanceAsync(RunnerSettingRules.Url, System.Text.Json.JsonSerializer.Serialize(url), ct);
+
     public static Error NotSet() => new(ErrorKind.Unavailable, RunnerCodes.NotSet, "The runner address or key is not set.");
 }
 

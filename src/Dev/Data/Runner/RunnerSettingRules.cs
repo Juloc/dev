@@ -15,19 +15,17 @@ public static class RunnerSettingRules
 
     public static IReadOnlyList<SettingRule> All { get; } =
     [
-        new(Url, SettingScope.Instance, NormalizeUrlSetting),
-        new(Key, SettingScope.Instance, NormalizeKeySetting),
+        // both are changed only on their own pages, with a step-up (AUTH-15): the general settings save refuses them, so it is no way around the step-up
+        new(Url, SettingScope.Instance, static _ => null),
+        new(Key, SettingScope.Instance, static _ => null),
     ];
 
-    /// <summary>The field of the settings card (the key has none: it is made on its own page).</summary>
-    public static IReadOnlyList<SettingField> Fields { get; } = [SettingField.Text(Url, "runner.set.url", 200, "", "runner.set.url_hint")];
-
-    /// <summary>The address as <c>scheme://host[:port]</c>, or null when it is no http(s) address with a host (no user, no path, query or fragment). The default port is dropped.</summary>
+    /// <summary>The address as <c>scheme://host[:port]</c>, or null when it is no http(s) address with a host (ASCII only, no trailing dot, no user, no path, query or fragment). The default port is dropped.</summary>
     public static string? NormalizeUrl(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 200 || text.Any(char.IsControl)) return null;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 200 || text.Any(c => char.IsControl(c) || c > '~')) return null;
         if (!Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri)) return null;
-        if (uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length > 0) return null;
+        if (uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) || uri.Host.EndsWith('.') || uri.UserInfo.Length > 0) return null;
         if (uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0) return null;
         return uri.GetLeftPart(UriPartial.Authority);
     }

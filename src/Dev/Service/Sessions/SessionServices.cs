@@ -62,7 +62,7 @@ public sealed class ReadRunnerChoices(RunnerLink link, IRunnerClient runner) : S
         if (!projects.Ok) return RunnerErrors.From(projects);
         var accounts = await runner.AccountsAsync(access.Value, c.Ct);
         if (!accounts.Ok) return RunnerErrors.From(accounts);
-        return new RunnerChoices(projects.Value!, accounts.Value!);
+        return new RunnerChoices([.. projects.Value!.Where(NewSession.IsKebab)], [.. accounts.Value!.Where(NewSession.IsKebab)]);
     }
 }
 
@@ -161,5 +161,36 @@ public sealed class MakeRunnerKey(RunnerLink link, AuditStore audit) : Service<N
         await link.SaveKeyAsync(key, c.Ct);
         await audit.AddAsync(c.Caller.Name, "runner.key", c.Client.Address, "", c.Ct);
         return new RunnerKeyMade(key, RunnerKeys.Sha256Hex(key));
+    }
+}
+
+/// <summary>What the form of the runner address sends: the address, or empty for no runner.</summary>
+public sealed record RunnerUrlInput(string? Url);
+
+/// <summary>
+/// Sets the runner address. The address decides where the key is sent, so it is as dangerous as making the key: a step-up (AUTH-15), and the button of the form is the confirmation. Empty means no runner; anything else must pass
+/// <see cref="RunnerSettingRules.NormalizeUrl"/>. The history gets <c>runner.url</c> without the address.
+/// </summary>
+[NoTool("it decides where the runner key is sent; never a tool (TOOL-04)")]
+public sealed class SetRunnerUrl(RunnerLink link, AuditStore audit) : Service<RunnerUrlInput, None>
+{
+    public const string Purpose = "runner.url";
+
+    public override ServiceInfo Info => new(Op.Execute, DevPermissions.Runner, Area.Admin) { StepUp = Purpose };
+
+    private static string? Clean(RunnerUrlInput input) => string.IsNullOrWhiteSpace(input.Url) ? "" : RunnerSettingRules.NormalizeUrl(input.Url);
+
+    protected override Error? Validate(RunnerUrlInput input)
+    {
+        var v = new Validator();
+        if (Clean(input) is null) v.Fail("url", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<RunnerUrlInput> c)
+    {
+        await link.SaveUrlAsync(Clean(c.In) ?? "", c.Ct);
+        await audit.AddAsync(c.Caller.Name, "runner.url", c.Client.Address, "", c.Ct);
+        return new None();
     }
 }

@@ -2,46 +2,43 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Base.Web;
-using Base.Web.Settings;
 using Dev.Runner;
 
 namespace Dev.Sessions;
 
 /// <summary>
-/// The link to the runner (OPS-03): its address, and the key. The address is a setting with a rule on the server (http or https with a host, nothing else); the key is made by the app on its own page and is never shown here, only whether one is set. Every wrong field is
+/// The link to the runner (OPS-03): its address, and the key. The address is a setting with a rule on the server (http or https with a host, nothing else) and is saved by its own service with a step-up; the key is made by the app on its own page and is never shown here, only whether one is set. Every wrong field is
 /// named at once (FORM-02). One Execute service reads the state on its own connection, so the page declares a budget (PERF-02).
 /// </summary>
-[Page("/settings/runner", DevPermissions.Runner, MaxBody = 4096)]
+[Page("/settings/runner", DevPermissions.Runner, MaxBody = 4096, KeepOnStepUp = ["url"])]
 [Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute service ReadRunnerState reads the settings on its own connection
-public sealed class RunnerSettingsPage(ReadInstallationSettings read, SaveInstallationSettings save, ReadRunnerState state, SettingRules rules) : Page
+public sealed class RunnerSettingsPage(SetRunnerUrl setUrl, ReadRunnerState state) : Page
 {
-    private static readonly SettingsSection[] Sections = [new("runner.set.address", RunnerSettingRules.Fields)];
-
-    private IReadOnlyDictionary<string, string> _stored = new Dictionary<string, string>();
+    private const string FormId = "runner-url-form";
     private RunnerState _state = new(null, false);
 
     public override async ValueTask Load(PageContext c)
     {
-        var settings = await c.Run(read, default);
-        if (!settings.Ok) { c.Fail(settings.Error!); return; }
-        _stored = settings.Value;
         var s = await c.Run(state, default);
         if (!s.Ok) { c.Fail(s.Error!); return; }
         _state = s.Value;
     }
 
+    /// <summary>The address decides where the key goes, so saving it needs a step-up like making the key (AUTH-15); the button is the confirmation.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var (input, error) = SettingsGroup.Read(form, RunnerSettingRules.Fields, rules, SettingScope.Instance);
-        if (error is not null) return PageResult.From(error);
-        var result = await c.Run(save, input!);
+        var result = await c.Run(setUrl, new RunnerUrlInput(form.Get("url")));
         return result.Ok ? PageResult.Redirect("/settings/runner", "settings.saved") : PageResult.From(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
         page.Title("runner.set.title").Sub("runner.set.sub").Back("/settings").Layout("narrow stack");
-        page.Add(new SettingsForm(Sections, _stored, Form, "/settings/runner") { Save = true });
+        page.Add(new Card("runner.set.address",
+            new ProblemNotice(Form.Problem),
+            new Form("/settings/runner",
+                new FormControl("url", "runner.set.url", Form, maxLength: 200, start: _state.Url ?? "").Hint("runner.set.url_hint").Hints("off"),
+                new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }).Class("form-actions")) { Id = FormId, Confirms = SetRunnerUrl.Purpose }));
         page.Add(new Card("runner.key.title",
             new El(Tag.P, new T(_state.HasKey ? "runner.key.set" : "runner.key.unset")),
             new El(Tag.P, new T("runner.key.about")).Class("field-hint"),
@@ -76,6 +73,7 @@ public sealed class RunnerKeyPage(MakeRunnerKey make) : Page
         {
             page.AddDialog(new DialogCard("runner.key.made", "/settings/runner",
                 [new Notice("warn", new T("runner.key.once")),
+                 new El(Tag.P, new T("runner.key.old_gone")),
                  new El(Tag.P, new T("runner.key.label_key")).Class("field-hint"),
                  new El(Tag.Div, new CopyText(made.Key, "runner.key.copy")).Class("line"),
                  new El(Tag.P, new T("runner.key.label_sha")).Class("field-hint"),

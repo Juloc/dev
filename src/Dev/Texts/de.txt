@@ -57,6 +57,7 @@ err.runner_bad_answer = Der Runner hat eine Antwort gegeben, die nicht lesbar is
 err.runner_too_large = Die Antwort des Runners ist zu groß.
 err.runner_session_gone = Der Runner kennt diese Sitzung nicht.
 history.runner.key = Neuen Runner-Schlüssel gemacht
+history.runner.url = Runner-Adresse geändert
 
 # Die Verbindung zum Runner (Einstellungen)
 runner.set.title = Runner
@@ -71,6 +72,7 @@ runner.key.about = Die Seite hält den Schlüssel verschlüsselt. Der Runner ken
 runner.key.make = Neuen Schlüssel machen
 runner.key.warn = Ein neuer Schlüssel ersetzt den alten sofort. Der Runner arbeitet damit erst, wenn er seinen SHA-256 bekommen hat (RUNNER_KEY_SHA256).
 runner.key.made = Neuer Runner-Schlüssel
+runner.key.old_gone = Der alte Schlüssel funktioniert nicht mehr.
 runner.key.once = Der Schlüssel wird nur jetzt gezeigt. Kopiere den SHA-256 zum Runner; den Schlüssel selbst musst du nicht kopieren.
 runner.key.label_key = Schlüssel
 runner.key.label_sha = SHA-256 für RUNNER_KEY_SHA256

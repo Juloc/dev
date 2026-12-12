@@ -28,6 +28,8 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
     public const string ClientName = "runner";
     public const int MaxAnswerBytes = 256 * 1024;
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    /// <summary>The limit of the HttpClient itself, a little above <see cref="Timeout"/>.</summary>
+    public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(8);
 
     [GeneratedRegex(@"^[a-z0-9_.-]{1,40}$")]
     private static partial Regex CodeText();
@@ -80,9 +82,14 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         if (fail is not null) return fail.To<IReadOnlyList<RunnerEvent>>();
         if (node?["events"] is not JsonArray array) return RunnerReply<IReadOnlyList<RunnerEvent>>.Fail(RunnerCodes.BadAnswer);
         var list = new List<RunnerEvent>();
+        var last = Math.Max(0, after);      // the runner numbers an event by its place (1, 2, ...): every number is above the one asked for, and they rise
         foreach (var e in array)
             if (e is not null && Number(e["n"]) is { } n)
+            {
+                if (n <= last || n > int.MaxValue) return RunnerReply<IReadOnlyList<RunnerEvent>>.Fail(RunnerCodes.BadAnswer);
+                last = (int)n;
                 list.Add(new RunnerEvent((int)n, Date(e["time"]), Text(e["event"]) ?? "", Text(e["tool"]), Text(e["text"]) ?? ""));
+            }
         return RunnerReply<IReadOnlyList<RunnerEvent>>.Of(list);
     }
 
@@ -116,7 +123,7 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
             return response.IsSuccessStatusCode ? (null, node) : (Map((int)response.StatusCode, node), null);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (new Failed(RunnerCodes.Offline, "timeout"), null); }
-        catch (HttpRequestException) { return (new Failed(RunnerCodes.Offline, "unreachable"), null); }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException) { return (new Failed(RunnerCodes.Offline, "unreachable"), null); }
     }
 
     /// <summary>The body as text, or null when it is longer than <paramref name="max"/> bytes (read piece by piece, so a long or endless answer is never held).</summary>

@@ -28,7 +28,29 @@ public class RunnerSettingsTests
     [InlineData("http://runner.example.com/?a=1")]
     [InlineData("http://runner.example.com/#x")]
     [InlineData("javascript:alert(1)")]
+    [InlineData("http://runner.example.com.")]
+    [InlineData("http://192.0.2.10.:8780")]
+    [InlineData("http://rünner.example.com")]
+    [InlineData("http://runner.exämple.com:8780")]
     public void A_wrong_address_is_refused(string input) => Assert.Null(RunnerSettingRules.NormalizeUrl(input));
+
+    [Fact]
+    public void Setting_the_address_and_making_the_key_both_need_a_step_up()
+    {
+        Assert.Equal("runner.url", new SetRunnerUrl(null!, null!).Info.StepUp);
+        Assert.Equal("runner.key", new MakeRunnerKey(null!, null!).Info.StepUp);
+    }
+
+    [Fact]
+    public void The_general_settings_save_cannot_change_the_address_or_the_key()
+    {
+        foreach (var key in new[] { RunnerSettingRules.Url, RunnerSettingRules.Key })
+        {
+            var rule = RunnerSettingRules.All.Single(r => r.Key == key);
+            Assert.Null(rule.Normalize(J("\"http://192.0.2.10:8780\"")));
+            Assert.Null(rule.Normalize(J("\"\"")));
+        }
+    }
 
     [Fact]
     public void The_url_rule_lets_empty_mean_no_runner_and_refuses_non_text()
