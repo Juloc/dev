@@ -1,0 +1,31 @@
+#!/bin/sh
+# Starts what an init system would start: SSH (keys only) and the user's rootless Docker daemon. Restarts one that died.
+# State that must survive a new container (SSH host key) lives in /var/lib/dev (a volume, root only).
+# authorized_keys is read from the user's home volume (~/.ssh/authorized_keys).
+set -u
+STATE=/var/lib/dev
+USERNAME=${DEV_USER:?DEV_USER is not set}
+log() { echo "dev: $*"; }
+
+mkdir -p "$STATE/ssh" /run/sshd /run/user/1000
+chmod 700 "$STATE"
+chown "$USERNAME:$USERNAME" /run/user/1000; chmod 700 /run/user/1000
+
+[ -f "$STATE/ssh/ssh_host_ed25519_key" ] || ssh-keygen -q -t ed25519 -N '' -f "$STATE/ssh/ssh_host_ed25519_key"
+[ -f "/home/$USERNAME/.ssh/authorized_keys" ] || log "no ~/.ssh/authorized_keys yet: nobody can sign in over ssh"
+[ "$(stat -c %u "/home/$USERNAME")" = "1000" ] || log "WARNING: /home/$USERNAME is not owned by uid 1000"
+
+start_sshd()   { /usr/sbin/sshd -o HostKey="$STATE/ssh/ssh_host_ed25519_key" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers="$USERNAME"; }
+start_docker() { su -s /bin/sh "$USERNAME" -c "export XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/$USERNAME PATH=/usr/bin:/usr/sbin:/bin:/sbin; exec dockerd-rootless.sh >> /tmp/dockerd-rootless.log 2>&1" & }
+
+alive() { pgrep -x "$1" >/dev/null 2>&1; }
+ensure() {
+  alive sshd || { log "start sshd"; start_sshd; }
+  pgrep -u "$USERNAME" -f rootlesskit >/dev/null 2>&1 || { log "start rootless docker"; start_docker; }
+}
+
+stop() { log "stopping"; pkill -TERM -u "$USERNAME" 2>/dev/null; pkill -TERM -x sshd 2>/dev/null; sleep 3; exit 0; }
+trap stop TERM INT
+
+log "starting (limits: $(cat /sys/fs/cgroup/cpu.max 2>/dev/null) cpu, $(awk '{printf "%.0f", $1/1073741824}' /sys/fs/cgroup/memory.max 2>/dev/null) GB)"
+while :; do ensure; sleep 15 & wait $!; done

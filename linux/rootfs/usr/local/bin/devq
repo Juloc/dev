@@ -1,0 +1,29 @@
+#!/bin/sh
+# devq: at most DEVQ_SLOTS heavy jobs at once (builds, test suites, browser tests), shared by all chats of this machine.
+#   devq dotnet test        devq deploy/dev/e2e.sh        devq --status
+# A slot is a lock file; the job (and whatever it starts) holds the lock until it ends, so a crashed job frees its slot by itself.
+slots=${DEVQ_SLOTS:-2}
+dir=${XDG_RUNTIME_DIR:-/tmp}/devq
+mkdir -p "$dir"
+if [ "${1:-}" = "--status" ]; then
+  i=1; while [ "$i" -le "$slots" ]; do
+    if flock -n "$dir/slot-$i" true 2>/dev/null; then echo "slot $i: free"; else echo "slot $i: $(cat "$dir/slot-$i.info" 2>/dev/null)"; fi
+    i=$((i+1)); done; exit 0
+fi
+[ $# -gt 0 ] || { echo "usage: devq <command...> | devq --status" >&2; exit 64; }
+told=0
+while :; do
+  i=1
+  while [ "$i" -le "$slots" ]; do
+    exec 9>"$dir/slot-$i"
+    if flock -n 9; then
+      echo "since $(date +%H:%M) pid $$: $*" > "$dir/slot-$i.info"
+      # 9>&- : the job does not inherit the lock; a server it leaves behind (the .NET compiler server) must not hold the slot after the job ends
+      nice -n 5 "$@" 9>&-; exit $?
+    fi
+    exec 9>&-
+    i=$((i+1))
+  done
+  [ "$told" = 1 ] || { echo "devq: all $slots slots are busy, waiting for one..." >&2; told=1; }
+  sleep 3
+done
