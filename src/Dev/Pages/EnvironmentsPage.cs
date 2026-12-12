@@ -1,3 +1,4 @@
+using Base.Service;
 using Base.Ui;
 
 namespace Dev;
@@ -6,6 +7,8 @@ namespace Dev;
 [Page("/environments", Permissions.Session)]
 public sealed class EnvironmentsPage : Page
 {
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
     public override void Define(PageBody page) =>
         page.Title("envs.title").Add(new El(Tag.P, new T("envs.text")));
 }

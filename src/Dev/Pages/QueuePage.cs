@@ -1,3 +1,4 @@
+using Base.Service;
 using Base.Ui;
 
 namespace Dev;
@@ -6,6 +7,8 @@ namespace Dev;
 [Page("/queue", Permissions.Session)]
 public sealed class QueuePage : Page
 {
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
     public override void Define(PageBody page) =>
         page.Title("queue.title").Add(new El(Tag.P, new T("queue.text")));
 }

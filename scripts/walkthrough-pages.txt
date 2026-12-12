@@ -2,7 +2,6 @@
 # "{{select ...}}" is replaced by the first value of that query against the throwaway database, so a page of one entry needs no id written here.
 # "@start /path" names the page a signed-in person lands on when it is not "/" (an app whose home is elsewhere). "@behaviours" runs the behaviours of the start app's own pages (a list of rows with choosing, the head over a long list, a deferred part);
 # they are for the start app's pages, so an app with its own pages leaves it out (the base repository always runs them).
-/about
 /base/catalog
 # the notifications of the person (SHELL-05): the page and the two parts the centre and the toast fetch
 /notifications
