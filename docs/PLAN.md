@@ -114,7 +114,7 @@ Each step runs on its own branch, built by Sonnet, reviewed by Opus (C-20), chec
 3. **MCP `werkstatt`, part 1**: `ask`, `plan_set`, `step_update`, `progress`; the Projekt page with plan, live line and question cards; skill `neue-app` with the two modes.
 4. **Build loop**: `check_run`, `version_save`, `screenshot`; skill `slice`; versions on the page.
 5. **Preview**: preview containers behind the page's proxy, the preview window.
-6. **Machine and accounts**: load, queue (`heavy.sh` v2), sending jobs to the PC, wake; the Claude accounts with the switch by hand (automatic only after the terms are checked).
+6. **Machine, engines and accounts**: load, queue (`heavy.sh` v2), sending jobs to the PC, wake; Claude and Codex accounts, the `ai` gateway for small jobs, the lead agent's `step_assign`; switching by hand (automatic only after the terms are checked).
 7. **Install and update** through docker-app.
 8. **Move** from the old dev container (owner's yes), review, README, release 1.0 (owner's yes).
 
@@ -134,3 +134,15 @@ Each step runs on its own branch, built by Sonnet, reviewed by Opus (C-20), chec
   - **GitHub private:** checks run locally through the queue (server or PC); the page shows the load.
   - **Only local:** no GitHub; the repository lives in the Dev Linux, checks run locally, the App Builder backs it up.
   - **Later: an own git server** at home (the owner, 2026-12-12); not part of 1.0.
+
+## 12. Engines, accounts and the lead agent (owner, 2026-12-12)
+
+The owner has several accounts: Claude (more than one), ChatGPT/Codex, OpenRouter (free models). The App Builder uses all of them.
+
+- **Engines** (one runner each in the Dev Linux, all shown the same way on the page through our MCP tools and hooks):
+  - **Claude Code** (`claude`) with one sign-in per Claude account (`CLAUDE_CONFIG_DIR` each);
+  - **Codex CLI** (`codex`) with one sign-in per ChatGPT account (`CODEX_HOME` each); MCP tools work in Codex too (to be checked against its docs before step 6);
+  - **OpenRouter free models and API models through the `ai` app** (the family's AI gateway already has OpenAI, Anthropic, the ChatGPT sign-in and OpenRouter with free models marked). The App Builder holds no provider key; it gets a gateway key like every app. Used for small jobs (texts, translations, summaries of a step, the first sort of questions), and as a coding engine only if Codex CLI or Claude Code can talk to the gateway (to be checked; no new program without the owner's yes, C-13).
+- **The lead agent** (Opus on a Claude account) plans, asks and reviews; it gives each step to a builder: an engine plus an account plus a model (Sonnet builds, C-20; a free model for docs and texts; Codex as a second builder). The step card on the page names engine, account and model. The lead agent's tool for this is `step_assign(step, engine, account, model)`; the owner can change it per step.
+- **Accounts page:** every account with its engine, its state (signed in, limit reached, resets at), its use where the engine reports it; buttons: sign in (the owner signs in himself in the Dev Linux, C-07), switch, pause.
+- **Switching:** by hand always. **Automatically** when the lead agent hands steps to different accounts by plan, and when an account is down. Rotating accounts only to get around a usage limit may break Anthropic's or OpenAI's terms; this is checked before the automatic part is built, and the owner decides then.
