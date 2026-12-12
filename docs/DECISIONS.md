@@ -12,3 +12,6 @@
 10. The engine is the normal `claude` CLI with the owner's own login plus our MCP tools and skills, not the Agent SDK, because the SDK needs a paid API key and loses Remote Control (the owner, 2026-12-12).
 11. The app is called "App Builder"; editing existing apps is for the administrator, making new apps also for other people of the household (the owner, 2026-12-12).
 12. Public apps are checked and built in GitHub Actions, private apps locally through the queue (the owner, 2026-12-12).
+13. Only the administrator builds in 1.0; other people come later (the owner, 2026-12-12).
+14. The owner's several Claude accounts are switched by hand in 1.0; automatic switching waits until Anthropic's terms are checked, because switching to dodge a limit may break them (2026-12-12).
+15. An app's code lives on GitHub (public: checks in Actions; private: checks local) or only locally; an own git server comes later (the owner, 2026-12-12).

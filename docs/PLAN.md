@@ -114,7 +114,7 @@ Each step runs on its own branch, built by Sonnet, reviewed by Opus (C-20), chec
 3. **MCP `werkstatt`, part 1**: `ask`, `plan_set`, `step_update`, `progress`; the Projekt page with plan, live line and question cards; skill `neue-app` with the two modes.
 4. **Build loop**: `check_run`, `version_save`, `screenshot`; skill `slice`; versions on the page.
 5. **Preview**: preview containers behind the page's proxy, the preview window.
-6. **Machine**: load, queue (`heavy.sh` v2), sending jobs to the PC, wake.
+6. **Machine and accounts**: load, queue (`heavy.sh` v2), sending jobs to the PC, wake; the Claude accounts with the switch by hand (automatic only after the terms are checked).
 7. **Install and update** through docker-app.
 8. **Move** from the old dev container (owner's yes), review, README, release 1.0 (owner's yes).
 
@@ -125,16 +125,12 @@ Each step runs on its own branch, built by Sonnet, reviewed by Opus (C-20), chec
 3. **Name:** "App Builder" (building new apps and editing apps).
 4. **Move:** the Claude desktop app stays in the old container until the App Builder can do everything; then the move, with the owner's yes.
 
-## 11. More than one person (owner, 2026-12-12)
+## 11. People, accounts and git (owner, 2026-12-12)
 
-- **Roles:** editing the family's existing apps is for the administrator only. **Making new apps** is also open to other people of the household (a second role, for example the owner's wife).
-- **GitHub per person:** a person connects her own GitHub account (the base's outside accounts) and chooses per app **public** or **private**.
-  - **Public:** checks and image builds run in GitHub Actions, not on the home server.
-  - **Private:** checks run locally through the queue (server or PC), and the page shows the load.
-  - **Only local** (proposal, question below): no GitHub at all; the repository lives in the Dev Linux, checks run locally, Dev backs it up. For someone who has no GitHub account.
-- **Claude login per person:** open. A Claude subscription belongs to one person; whether another person may work on the owner's login is not checked and is probably not allowed. Proposal: every person who builds signs in with her own Claude account in her own session of the Dev Linux (question below).
-
-## 12. Open questions
-
-1. Making new apps without GitHub ("only local") as a third choice?
-2. Claude for other people: an own Claude account each (proposal), or only the owner builds and others only describe what they want?
+- **Only the administrator builds** for now. Other people (for example the owner's wife) come later; a second role and their own Claude accounts are planned then, not now.
+- **Several Claude accounts of the owner:** the App Builder keeps one sign-in per account (one `CLAUDE_CONFIG_DIR` each in the Dev Linux; the logins never leave it). The page shows each account with its use (`get_usage`-like numbers where Claude Code reports them) and switches **by hand** with one button; a running session finishes on its account, new sessions take the chosen one. **Automatic switching** (for example when an account reaches its limit) is wanted by the owner; whether that fits Anthropic's terms is not checked yet and is checked before it is built (step 6).
+- **Where an app's code lives**, chosen per app:
+  - **GitHub public:** checks and image builds run in GitHub Actions, not on the home server.
+  - **GitHub private:** checks run locally through the queue (server or PC); the page shows the load.
+  - **Only local:** no GitHub; the repository lives in the Dev Linux, checks run locally, the App Builder backs it up.
+  - **Later: an own git server** at home (the owner, 2026-12-12); not part of 1.0.
