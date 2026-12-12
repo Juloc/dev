@@ -49,6 +49,9 @@ public sealed class ShellInfo
     /// </summary>
     public IMenuBadges? Badges { get; init; }
 
+    /// <summary>The app opted in to show sub-items in the dock of the hub's desk (<c>BaseAppOptions.Dock</c>, decision 475): its pages, when the hub may frame them, name the desk's origin in a meta element and load <c>dock.js</c>.</summary>
+    public bool Dock { get; init; }
+
     /// <summary>The frame of the pages (decision 438): the menu of places, or the top bar without one.</summary>
     public AppFrame Frame { get; init; } = AppFrame.Menu;
 
@@ -311,23 +314,60 @@ internal static class ShellFrame
 
         // the body: the head (phone), then the page
         h.Open(Tag.Div); h.Class("shell-body"u8);
-        if (!top) Head(ref h, info, scope, caller, back, titleKey, titleText, home);
+        if (!top) Head(ref h, info, scope, caller, back, titleKey, titleText, home, slot);
         h.Open(Tag.Main); h.Class("shell-main"u8); h.Set(Attr.Id, "main"); h.Set(Attr.Tabindex, "-1");
     }
 
     /// <summary>The head of a phone in the menu frame: the way back or the brand, the title, the bell, the person.</summary>
-    private static void Head(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string? back, string? titleKey, string? titleText, string home)
+    private static void Head(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string? back, string? titleKey, string? titleText, string home, IComponent? slot)
     {
         h.Open(Tag.Header); h.Class("shell-head"u8); if (back is not null) h.Class("has-back"u8);
         if (back is not null) new LinkButton(back, "common.back", ButtonKind.Quiet) { IconName = Ic.Left, IconOnly = true }.Write(ref h);
         Brand(ref h, info, home, "head-brand"u8);
         h.Open(Tag.Div); h.Class("shell-title"u8); h.Set(Attr.AriaHidden, "true"); if (titleKey is not null) h.T(titleKey); else if (titleText is not null) h.Text(titleText); h.Close(Tag.Div);
         h.Open(Tag.Span); h.Class("grow"u8); h.Close(Tag.Span);
+        if (slot is not null) { h.Open(Tag.Div); h.Class("top-slot"u8); slot.Write(ref h); h.Close(Tag.Div); }
         Bell.Write(ref h, caller.Unread, "head-bell");
         h.Open(Tag.A); h.Class("person-button"u8); h.Set(Attr.Href, PersonHref(info, scope)); h.AttrT(Attr.AriaLabel, "shell.account");
         Initial(ref h, caller.Name);
         h.Close(Tag.A);
+        HeadMore(ref h, info, scope, caller);
         h.Close(Tag.Header);
+    }
+
+    private const string HeadMoreId = "head-more";
+
+    /// <summary>
+    /// The calm phone bar (decision of 2026-12-11): below 900 px the head keeps the way back, ONE title, the page's slot and this "⋮"; the bell, the gear and the person stand in its popover (it opens without script).
+    /// A small dot on the button tells that something is unread. A wide screen hides button and menu: it keeps its own bell, gear and person.
+    /// </summary>
+    private static void HeadMore(ref Html h, ShellInfo info, RequestScope scope, Caller caller)
+    {
+        h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("head-more"u8); h.Set(Attr.Type, "button");
+        h.Set(Attr.PopoverTarget, HeadMoreId); h.Set(Attr.AriaHasPopup, "menu"); h.AttrT(Attr.AriaLabel, "shell.head_more"); h.AttrT(Attr.Title, "shell.head_more");
+        Icon.Write(ref h, Ic.More);
+        if (caller.Unread > 0) { h.Open(Tag.Span); h.Class("head-dot"u8); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("notif.unread"); h.Close(Tag.Span); h.Close(Tag.Span); }
+        h.Close(Tag.Button);
+        h.Open(Tag.Div); h.Class("menu"u8); h.Class("head-more-menu"u8); h.Set(Attr.Id, HeadMoreId); h.Set(Attr.Popover, ""); h.Set(Attr.Role, "menu");
+        h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, Bell.Address); h.Set(Attr.Role, "menuitem");
+        Icon.Write(ref h, Ic.Bell);
+        h.Open(Tag.Span); h.Class("grow"u8); h.T("notif.bell"); h.Close(Tag.Span);
+        Bell.Count(ref h, caller.Unread);
+        h.Close(Tag.A);
+        foreach (var p in info.Places)
+        {
+            if (!p.Foot || p.MenuOnly || p.IsArea || !Visible(scope, p)) continue;
+            h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, p.Path); h.Set(Attr.Role, "menuitem");
+            Icon.Write(ref h, p.Icon);
+            h.Open(Tag.Span); h.Class("grow"u8); h.T(p.TextKey); h.Close(Tag.Span);
+            h.Close(Tag.A);
+            break;
+        }
+        h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, PersonHref(info, scope)); h.Set(Attr.Role, "menuitem");
+        Initial(ref h, caller.Name);
+        h.Open(Tag.Span); h.Class("grow"u8); h.Text(caller.Name); h.Open(Tag.Span); h.Class("sr-only"u8); h.Text(" ("); h.T("shell.account"); h.Text(")"); h.Close(Tag.Span); h.Close(Tag.Span);
+        h.Close(Tag.A);
+        h.Close(Tag.Div);
     }
 
     /// <summary>
@@ -366,6 +406,7 @@ internal static class ShellFrame
         h.Open(Tag.A); h.Class("person-button"u8); h.Set(Attr.Href, account); h.AttrT(Attr.AriaLabel, "shell.account"); if (Fits(path, account)) h.Set(Attr.AriaCurrent, "page");
         Initial(ref h, caller.Name);
         h.Close(Tag.A);
+        HeadMore(ref h, info, scope, caller);
         h.Close(Tag.Header);
     }
 

@@ -538,6 +538,7 @@ catalog.live.panel.text = Die Adresse hat dieses Fenster geöffnet, und sein Sch
 catalog.live.panel.foot = Mit Escape oder dem Schließen-Knopf verlassen.
 catalog.live.drop.hint = Text- oder CSV-Dateien, hier bis 64 KB
 catalog.live.drop.folder_hint = Ein Ordner mit Dateien, hier bis 50 MB zusammen
+catalog.live.drop.camera_hint = Auf dem Handy öffnet das die Kamera für ein Foto
 catalog.auth.title = Angemeldet
 catalog.auth.line = Du bist angemeldet. Weiter zur App.
 catalog.auth.go = Weiter
