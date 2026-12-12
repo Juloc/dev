@@ -1,0 +1,15 @@
+# Dev Linux
+
+The one working container of the App Builder (PLAN section 5): Debian 13, .NET 10, Node 26 (LTS), git, gh, headless Chromium, rootless Docker, and the coding CLIs `claude` and `codex` with exact versions. Files: `linux/` (Dockerfile, entrypoint, `devq`, example `compose.yml`, `test.sh`).
+
+**Build** (on the Docker host, one heavy job, low priority):
+`nice -n 10 docker build -t dev-linux:0.1.0 linux/`
+Build args: `DEV_USER` (default `dev`), `CLAUDE_CODE_VERSION`, `CODEX_VERSION`. Versions are looked up live before a build (C-17).
+
+**Run:** `docker compose -f linux/compose.yml up -d`. The home volume must hold `~/.ssh/authorized_keys`; ssh takes keys only, no password, no root. No port is published; the page reaches the container over the internal network.
+
+**Test:** `sh linux/test.sh <container>` prints the tool versions, checks the rootless daemon (`docker info` as the user) and sshd, and stops at the first failure.
+
+**Removed against the old dev image:** desktop (Xfce), xrdp, Xorg, audio, gnome-keyring, Claude Desktop, VS Code, the ChatGPT desktop app, the JulOS desktop-agent packages, and the password tool. The App Builder page and Remote Control replace the desktop and RDP (plan version 2).
+
+**Open:** the example network is `internal` (no way out). Git/GitHub and the CLIs' sign-in need an outside route; this is decided with the stack step.

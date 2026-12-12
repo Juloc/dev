@@ -1,0 +1,40 @@
+# Dev Linux: the App Builder's working container as one hard-limited stack. No variables, no .env, no published ports.
+# The image is built on the Docker host from linux/ (see docs/LINUX.md): pull_policy never.
+# No access to the host's Docker socket and none to other stacks.
+name: dev-linux
+
+services:
+  dev-linux:
+    image: dev-linux:0.1.0
+    pull_policy: never
+    hostname: dev-linux
+    restart: unless-stopped
+    cpus: 5
+    cpu_shares: 512            # half the weight of a normal container when the host is busy
+    mem_limit: 12g
+    memswap_limit: 14g         # at most 2 GB of swap
+    pids_limit: 8192
+    shm_size: 2g
+    oom_score_adj: 500         # under memory pressure this stack goes first, not a database
+    blkio_config:
+      weight: 300
+    security_opt:              # needed for user namespaces inside (rootless Docker, the chat sandbox, Chromium); not privileged
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun           # network of the rootless Docker
+      - /dev/fuse              # inner containers that mount with FUSE
+    volumes:
+      - home:/home/dev         # the user's home: projects, sign-ins, ~/.ssh/authorized_keys
+      - state:/var/lib/dev     # SSH host key
+    networks:
+      - internal
+
+networks:
+  internal:
+    internal: true             # no way out to the internet; for git/GitHub access the stack needs a second network, decided in the plan
+
+volumes:
+  home:
+  state:
