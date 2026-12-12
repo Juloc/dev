@@ -150,3 +150,13 @@ The owner has several accounts: Claude (more than one), ChatGPT/Codex, OpenRoute
 ## 13. Extras as throwaway containers (owner, 2026-12-12)
 
 The Dev Linux is one Docker container and stays small: only the tools every project needs (git, dotnet, node, Chromium, the coding CLIs, rootless Docker). Anything else a job needs for a while (Ollama, a translation server, image or video tools, a database of another kind) is **not** put into the image. The agent starts it as a container in the rootless Docker of the Dev Linux, marked with its project and job (`agent.chat` label, C-08), shown on the Machine page, and removed when the job ends or by the owner's button. Heavy models (Ollama with a large model) run on the PC with its NVIDIA card when it is on; the Intel graphics of the server are too weak for that. An extra that every project keeps needing moves into the image with a version.
+
+## 14. Tools stay up to date without a new image (owner, 2026-12-12)
+
+The coding tools must be updatable in the app, automatically if possible, without building a new image.
+
+- **What the image carries:** only Debian, Chromium, the Docker engine and what needs root to install. It changes rarely (security updates: a daily `apt-get upgrade` inside the running Dev Linux; a new image only for a new Debian).
+- **What lives in a tools volume** (`/opt/tools`, one folder per tool and version, a link `current` per tool): Claude Code (its native install keeps versions side by side already), Codex CLI (npm with its prefix in the volume), Node, the .NET SDK (Microsoft's install script into the volume), gh. The image only puts `/opt/tools/*/current/bin` on the PATH; on the first start the runner fills the volume.
+- **The updater** (part of the runner): looks up the newest version of each tool once a night (npm, the vendor's release feed; C-17), installs it into a new version folder beside the old one, runs a short self-test (`--version`, one real call where it costs nothing), then moves `current`. A session that runs keeps its version until it ends; new sessions take the new one. When the self-test fails, `current` stays where it was and the page says why.
+- **On the page (Machine, "Werkzeuge"):** each tool with its version, the newest one, the last check; buttons "Jetzt aktualisieren" and "Zurück zur vorigen Version"; a switch "automatisch" per tool (default on for Claude Code and Codex, off for .NET, whose major version an app's `global.json` pins).
+- **Step 1's image changes for this:** the CLIs move out of the image into the tools volume (part of step 6, "Machine"); until then the image's pinned versions are used. Claude Code's own auto-updater stays off (`DISABLE_AUTOUPDATER=1`), so only the App Builder's updater changes versions and can go back.
