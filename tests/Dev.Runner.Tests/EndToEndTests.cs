@@ -103,7 +103,9 @@ public sealed class EndToEndTests : IAsyncLifetime
         Assert.Equal("starting", list[0].GetProperty("state").GetString());
 
         // a hook line, as the generated command would write it
-        HookRecorder.Append(_state, Guid.Parse(id), HookRecorder.BuildLine("""{"hook_event_name":"Stop","last_assistant_message":"All set."}""", DateTimeOffset.UtcNow));
+        var transcript = Path.Combine(_state, "transcript.jsonl");
+        File.WriteAllText(transcript, """{"type":"assistant","message":{"content":[{"type":"text","text":"All set."}]}}""" + "\n");
+        HookRecorder.Append(_state, Guid.Parse(id), HookRecorder.BuildLine("{\"hook_event_name\":\"Stop\",\"transcript_path\":" + JsonSerializer.Serialize(transcript) + "}", DateTimeOffset.UtcNow));
         list = (await J(await _http.GetAsync("/v1/sessions"))).GetProperty("sessions");
         Assert.Equal("waiting", list[0].GetProperty("state").GetString());
         Assert.Equal("All set.", list[0].GetProperty("lastText").GetString());

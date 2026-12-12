@@ -38,7 +38,9 @@ public static class HookRecorder
             switch (ev)
             {
                 case "Stop":
-                    text = Cut(Str(r, "last_assistant_message"), MaxText);
+                    // The Stop input carries no text, only transcript_path (checked in Claude Code 2.1.346: the field
+                    // "last_assistant_message" does not exist). The last assistant text is read from the end of that file.
+                    text = Cut(LastAssistantText(Str(r, "transcript_path")), MaxText);
                     break;
                 case "Notification":
                     text = Cut(Str(r, "message"), MaxText);
@@ -55,6 +57,38 @@ public static class HookRecorder
         }
         catch (JsonException) { ev = "Unreadable"; }
         return JsonSerializer.Serialize(new { time = now.ToString("O"), @event = ev, tool, text });
+    }
+
+    /// <summary>The text of the last assistant message in a transcript (JSONL), read from at most its last 256 KiB.
+    /// The transcript's shape is not documented, so anything unexpected gives an empty text, never an error.</summary>
+    public static string LastAssistantText(string? transcriptPath)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(transcriptPath) || !Path.IsPathFullyQualified(transcriptPath)
+                || !transcriptPath.EndsWith(".jsonl", StringComparison.Ordinal) || !File.Exists(transcriptPath)) return "";
+            using var fs = new FileStream(transcriptPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            const int Tail = 256 * 1024;
+            if (fs.Length > Tail) fs.Seek(-Tail, SeekOrigin.End);
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            for (var i = lines.Length - 1; i >= 0; i--)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(lines[i]);
+                    var o = doc.RootElement;
+                    if (Str(o, "type") != "assistant" || !o.TryGetProperty("message", out var m)
+                        || !m.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) continue;
+                    for (var k = content.GetArrayLength() - 1; k >= 0; k--)
+                        if (Str(content[k], "type") == "text" && Str(content[k], "text") is { Length: > 0 } t) return t;
+                }
+                catch (JsonException) { /* the first line of the tail may be cut: skip it */ }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return "";
     }
 
     /// <summary>Appends one line under a lock (the file is opened without sharing; a busy file is retried a short time).</summary>

@@ -80,9 +80,9 @@ public class LogicTests : IDisposable
     public void The_hook_line_is_short_and_has_no_transcript()
     {
         var now = DateTimeOffset.Parse("2026-12-12T10:00:00Z");
-        var stop = JsonDocument.Parse(HookRecorder.BuildLine("""{"hook_event_name":"Stop","transcript_path":"/x","last_assistant_message":"Done."}""", now)).RootElement;
+        var stop = JsonDocument.Parse(HookRecorder.BuildLine("""{"hook_event_name":"Stop","transcript_path":"/x"}""", now)).RootElement;
         Assert.Equal("Stop", stop.GetProperty("event").GetString());
-        Assert.Equal("Done.", stop.GetProperty("text").GetString());
+        Assert.Equal("", stop.GetProperty("text").GetString()); // /x does not exist: no text, no error
         var noText = JsonDocument.Parse(HookRecorder.BuildLine("""{"hook_event_name":"Stop"}""", now)).RootElement;
         Assert.Equal("", noText.GetProperty("text").GetString());
 
@@ -145,5 +145,28 @@ public class LogicTests : IDisposable
         Assert.Equal("claude", c.EngineClaude);
         env["RUNNER_KEY_SHA256"] = "abc";
         Assert.Throws<InvalidOperationException>(() => RunnerConfig.FromEnvironment(n => env.GetValueOrDefault(n)));
+    }
+
+    [Fact]
+    public void Stop_reads_the_last_assistant_text_from_the_transcript_and_survives_a_bad_one()
+    {
+        var dir = Directory.CreateTempSubdirectory("runner-tr-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "s.jsonl");
+            File.WriteAllLines(path, [
+                """{"type":"user","message":{"content":"hi"}}""",
+                """{"type":"assistant","message":{"content":[{"type":"text","text":"first"}]}}""",
+                "not json",
+                """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"},{"type":"text","text":"All set."}]}}""",
+                """{"type":"system","subtype":"x"}"""]);
+            Assert.Equal("All set.", HookRecorder.LastAssistantText(path));
+            Assert.Equal("", HookRecorder.LastAssistantText(Path.Combine(dir.FullName, "missing.jsonl")));
+            Assert.Equal("", HookRecorder.LastAssistantText("relative.jsonl"));
+            Assert.Equal("", HookRecorder.LastAssistantText(null));
+            var line = JsonDocument.Parse(HookRecorder.BuildLine("{\"hook_event_name\":\"Stop\",\"transcript_path\":" + JsonSerializer.Serialize(path) + "}", DateTimeOffset.UtcNow)).RootElement;
+            Assert.Equal("All set.", line.GetProperty("text").GetString());
+        }
+        finally { dir.Delete(true); }
     }
 }

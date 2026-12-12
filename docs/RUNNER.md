@@ -40,4 +40,6 @@ State: Notification or Stop gives `waiting`; PreToolUse, PostToolUse or UserProm
 
 ## Checked and not checked
 
-Tested with a fake engine in real tmux. Not checked against the real `claude`: the exact hook input fields (`last_assistant_message` for Stop), the `--` before the prompt, and `--remote-control` together with `--settings`.
+Tested with a fake engine in real tmux. Not checked against the real `claude`: the `--` before the prompt, and `--remote-control` together with `--settings`.
+
+The Stop hook input has no text of the answer (checked in Claude Code 2.1.346), only `transcript_path`; the runner reads the last assistant text from the end of that file (at most 256 KiB, anything unexpected gives an empty text). The transcript's shape is not documented, so this may need a change after a Claude Code update; the page then shows an empty last text, nothing breaks.
