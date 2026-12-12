@@ -4,9 +4,8 @@ Plan version 2 (docs/PLAN.md): Dev is the workshop of JulOS; the owner's answers
 
 Not checked: the app as a JulOS desk window and the hub sign-in live (nothing is deployed). Known: on a phone the fifth place (PC) sits at the edge of the bottom bar; all places use the list icon for now.
 
-Next: the answers to section 10, then step 1, the Dev Linux image.
 
 Step 1 (Dev Linux image, `linux/`): built and tried inside the old dev container; all tools there, the inner Docker can only be tested on the host (docs/LINUX.md). Next: the trial on the host, with the owner's yes.
 
 Step 2a (`runner/Dev.Runner`, docs/RUNNER.md): the `werkstatt-runner` starts and stops `claude` sessions in tmux and collects hook events; tested with a fake engine, not yet with the real `claude`. 
-Step 2b (branch `step-2b-page`): the page side. The runner has `GET /v1/projects`; the app has the settings area "Runner" (address and key, key made by the app and shown once, step-up), `Integrations/Runner/` (client: 5 s, 256 KiB cap, no redirect), `Service/Sessions/` (list, start, stop, events) and the pages `/chats` (list), `/chats/new`, `/chats/{id}` (events and Stop). Without a runner the pages show their empty state with a link to the settings. Not checked: against a real runner and a real `claude`. Next: the preview and the plan flow (PLAN section 9).
+Step 2b (merged into `dev`, review fixed: address change needs step-up, link-local and metadata addresses refused): the page side. The runner has `GET /v1/projects`; the app has the settings area "Runner" (address and key, key made by the app and shown once, step-up), `Integrations/Runner/` (client: 5 s, 256 KiB cap, no redirect), `Service/Sessions/` (list, start, stop, events) and the pages `/chats` (list), `/chats/new`, `/chats/{id}` (events and Stop). Without a runner the pages show their empty state with a link to the settings. Not checked: against a real runner and a real `claude`. Next: step 3, the MCP tools `werkstatt` part 1 and the Projekt page (PLAN section 9); a first real run of runner, page and `claude` together in the trial on the host.
