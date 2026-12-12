@@ -13,3 +13,7 @@ Build args: `DEV_USER` (default `dev`), `CLAUDE_CODE_VERSION`, `CODEX_VERSION`. 
 **Removed against the old dev image:** desktop (Xfce), xrdp, Xorg, audio, gnome-keyring, Claude Desktop, VS Code, the ChatGPT desktop app, the JulOS desktop-agent packages, and the password tool. The App Builder page and Remote Control replace the desktop and RDP (plan version 2).
 
 **Open:** the example network is `internal` (no way out). Git/GitHub and the CLIs' sign-in need an outside route; this is decided with the stack step.
+
+## Tried (2026-12-12, inside the old dev container)
+
+Built (5.1 GB) and started with the start options of `compose.yml`; `linux/test.sh` found dotnet 10.0.405, node 26.15.0, gh, git, Chromium 156 (headless, with its own sandbox), Claude Code 2.1.346, Codex 0.177.3 and sshd. **The inner rootless Docker did not start there** (`newuidmap: write to uid_map failed`), because the trial ran inside a container that is itself rootless: a nested user namespace gets no uid range. On the Docker host the same setup works in the old dev container (probe of 2026-11-26), so this is checked again in the trial on the host (step 1, with the owner's yes). The resource limits are also only visible on the host.
