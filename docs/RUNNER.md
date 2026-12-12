@@ -18,6 +18,7 @@ A small program in the Dev Linux (`runner/Dev.Runner`, .NET 10, no package) that
 
 - `GET /v1/health` gives `{ok, version}`.
 - `GET /v1/accounts` gives `{accounts:[name]}` (names only).
+- `GET /v1/projects` gives `{projects:[name]}`: the kebab-case folders directly under `RUNNER_PROJECTS`, no link leaving the root, sorted, at most 200.
 - `GET /v1/sessions` gives `{sessions:[{id, project, account, name, state, started, lastEvent, lastText}]}`; state is `starting`, `running`, `waiting` or `stopped`.
 - `POST /v1/sessions` with `{project, account, prompt?, name?}` starts a session (201): tmux session `wb-<uuid8>` in the project folder, running `claude --session-id <uuid> --name <name> --remote-control --settings <file> [-- <prompt>]` with `CLAUDE_CONFIG_DIR` set.
 - `POST /v1/sessions/{id}/stop` kills the tmux session; state `stopped`.

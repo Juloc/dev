@@ -1,0 +1,215 @@
+using System.Net;
+using System.Text;
+using Dev.Integrations.Runner;
+
+namespace Dev.Tests;
+
+/// <summary>The client of the runner against a made-up HttpMessageHandler: the key only in the Authorization header, the time limit, the cap, no redirect and the mapping of every failure to a stable code, with the key never in a message.</summary>
+public class RunnerClientTests
+{
+    private const string Key = "secret-key-value-not-real";
+    private static readonly RunnerAccess Access = new("http://192.0.2.10:8780", Key);
+
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Seen { get; } = [];
+        public List<string> Bodies { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Seen.Add(request);
+            Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
+            return await answer(request, ct);
+        }
+    }
+
+    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static (RunnerClient Client, Handler Handler) Make(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer)
+    {
+        var handler = new Handler(answer);
+        return (new RunnerClient(new Factory(handler)), handler);
+    }
+
+    [Fact]
+    public async Task The_key_goes_only_into_the_authorization_header()
+    {
+        var (client, handler) = Make((_, _) => Task.FromResult(Json("""{"ok":true,"version":"1.2.3"}""")));
+        var reply = await client.HealthAsync(Access, default);
+        Assert.True(reply.Ok);
+        Assert.Equal("1.2.3", reply.Value);
+        var request = Assert.Single(handler.Seen);
+        Assert.Equal("Bearer " + Key, request.Headers.Authorization!.ToString());
+        Assert.DoesNotContain(Key, request.RequestUri!.ToString());
+        Assert.DoesNotContain(Key, Assert.Single(handler.Bodies));
+        Assert.Equal("http://192.0.2.10:8780/v1/health", request.RequestUri.ToString());
+    }
+
+    [Fact]
+    public async Task The_calls_read_the_lists_and_send_the_start_as_json()
+    {
+        var id = Guid.NewGuid();
+        var (client, handler) = Make((r, _) => Task.FromResult(r.RequestUri!.AbsolutePath switch
+        {
+            "/v1/projects" => Json("""{"projects":["alpha","beta"]}"""),
+            "/v1/accounts" => Json("""{"accounts":["one"]}"""),
+            "/v1/sessions" when r.Method == HttpMethod.Post => Json($$"""{"id":"{{id}}","project":"alpha","account":"one","name":"n","state":"starting","started":"2026-12-12T10:00:00+00:00","lastEvent":null,"lastText":""}""", HttpStatusCode.Created),
+            "/v1/sessions" => Json($$"""{"sessions":[{"id":"{{id}}","project":"alpha","account":"one","name":"n","state":"running","started":"2026-12-12T10:00:00+00:00","lastEvent":null,"lastText":"hi"}]}"""),
+            _ => Json($$"""{"events":[{"n":3,"time":"2026-12-12T10:01:00+00:00","event":"Stop","tool":null,"text":"done"}]}"""),
+        }));
+        Assert.Equal(["alpha", "beta"], (await client.ProjectsAsync(Access, default)).Value);
+        Assert.Equal(["one"], (await client.AccountsAsync(Access, default)).Value);
+        var sessions = (await client.SessionsAsync(Access, default)).Value!;
+        Assert.Equal("running", sessions[0].State);
+        Assert.Equal("hi", sessions[0].LastText);
+        var started = await client.StartAsync(Access, new StartSessionInput("alpha", "one", "do it", "n"), default);
+        Assert.Equal(id, started.Value!.Id);
+        Assert.Contains("\"project\":\"alpha\"", Assert.Single(handler.Bodies, b => b.Length > 0));
+        var events = (await client.EventsAsync(Access, id, -5, default)).Value!;
+        Assert.Equal(3, events[0].N);
+        Assert.Contains("after=0", handler.Seen[^1].RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task A_call_that_takes_longer_than_five_seconds_is_runner_offline()
+    {
+        var (client, _) = Make(async (_, ct) => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("{}"); });
+        // the limit is five seconds of real time: the test waits for it on purpose
+        var reply = await client.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, reply.Code);
+    }
+
+    [Fact]
+    public async Task An_answer_over_the_cap_is_refused_not_held()
+    {
+        var big = new string('a', RunnerClient.MaxAnswerBytes + 10);
+        var (client, _) = Make((_, _) => Task.FromResult(Json("{\"x\":\"" + big + "\"}")));
+        Assert.Equal(RunnerCodes.TooLarge, (await client.SessionsAsync(Access, default)).Code);
+    }
+
+    [Theory]
+    [InlineData(401, "unauthorized", RunnerCodes.Denied)]
+    [InlineData(400, "invalid_project", RunnerCodes.Refused)]
+    [InlineData(409, "too_many_sessions", RunnerCodes.Refused)]
+    [InlineData(500, "internal", RunnerCodes.Offline)]
+    public async Task A_status_of_the_runner_becomes_a_stable_code(int status, string code, string expected)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json($$$"""{"error":{"code":"{{{code}}}","message":"text with {{{Key}}} inside"}}""", (HttpStatusCode)status)));
+        var reply = await client.StartAsync(Access, new StartSessionInput("a", "b", "", ""), default);
+        Assert.Equal(expected, reply.Code);
+        Assert.Equal(code, reply.Detail);
+        Assert.DoesNotContain(Key, reply.Code + reply.Detail);
+    }
+
+    [Fact]
+    public async Task A_network_failure_and_bad_json_never_throw_and_never_carry_the_key()
+    {
+        var (down, _) = Make((_, _) => throw new HttpRequestException("could not connect with " + Key));
+        var reply = await down.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, reply.Code);
+        Assert.DoesNotContain(Key, reply.Code + reply.Detail);
+        var (bad, _) = Make((_, _) => Task.FromResult(Json("not json")));
+        Assert.Equal(RunnerCodes.BadAnswer, (await bad.HealthAsync(Access, default)).Code);
+        var (wrong, _) = Make((_, _) => Task.FromResult(Json("""{"sessions":5}""")));
+        Assert.Equal(RunnerCodes.BadAnswer, (await wrong.SessionsAsync(Access, default)).Code);
+    }
+
+    [Fact]
+    public async Task A_bad_address_or_key_is_not_set_and_nothing_is_sent()
+    {
+        var (client, handler) = Make((_, _) => Task.FromResult(Json("{}")));
+        Assert.Equal(RunnerCodes.NotSet, (await client.HealthAsync(new RunnerAccess("ftp://192.0.2.10", Key), default)).Code);
+        Assert.Equal(RunnerCodes.NotSet, (await client.HealthAsync(new RunnerAccess("http://192.0.2.10", "line\nbreak"), default)).Code);
+        Assert.Empty(handler.Seen);
+    }
+
+    [Fact]
+    public void The_access_record_never_prints_the_key()
+    {
+        Assert.DoesNotContain(Key, Access.ToString());
+        Assert.DoesNotContain(Key, new Dev.Sessions.RunnerKeyMade(Key, "abc").ToString());
+    }
+
+    [Fact]
+    public async Task Io_and_invalid_operation_failures_become_offline_without_the_key()
+    {
+        var (io, _) = Make((_, _) => throw new IOException("broken with " + Key));
+        var a = await io.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, a.Code);
+        Assert.DoesNotContain(Key, a.Code + a.Detail);
+        var (op, _) = Make((_, _) => throw new InvalidOperationException("bad " + Key));
+        var b = await op.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, b.Code);
+        Assert.DoesNotContain(Key, b.Code + b.Detail);
+    }
+
+    [Theory]
+    [InlineData("""{"events":[{"n":1,"event":"a"},{"n":1,"event":"b"}]}""")]
+    [InlineData("""{"events":[{"n":3,"event":"a"},{"n":2,"event":"b"}]}""")]
+    [InlineData("""{"events":[{"n":-1,"event":"a"}]}""")]
+    [InlineData("""{"events":[{"n":2147483648,"event":"a"}]}""")]
+    [InlineData("""{"events":[{"n":0,"event":"a"}]}""")]
+    public async Task A_page_of_events_whose_numbers_do_not_rise_or_fit_is_a_bad_answer(string body)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json(body)));
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.EventsAsync(Access, Guid.NewGuid(), 0, default)).Code);
+    }
+
+    [Fact]
+    public async Task A_page_of_events_must_start_above_the_number_asked_for()
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json("""{"events":[{"n":5,"event":"a"},{"n":6,"event":"b"}]}""")));
+        Assert.True((await client.EventsAsync(Access, Guid.NewGuid(), 4, default)).Ok);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.EventsAsync(Access, Guid.NewGuid(), 5, default)).Code);
+    }
+
+    [Theory]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("169.254.0.1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("0.1.2.3", false)]
+    [InlineData("::", false)]
+    [InlineData("224.0.0.1", false)]
+    [InlineData("ff02::1", false)]
+    [InlineData("::ffff:169.254.169.254", false)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("192.168.1.5", true)]
+    [InlineData("192.0.2.10", true)]
+    [InlineData("fd12::1", true)]
+    public void The_guard_refuses_link_local_unspecified_and_multicast_only(string address, bool allowed) =>
+        Assert.Equal(allowed, RunnerGuard.Allowed(System.Net.IPAddress.Parse(address)));
+
+    [Fact]
+    public async Task The_guarded_connection_refuses_a_link_local_address_and_reaches_loopback()
+    {
+        using var handler = RunnerGuard.CreateHandler();
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync("http://169.254.169.254/"));
+
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var serve = Task.Run(async () =>
+            {
+                using var socket = await listener.AcceptTcpClientAsync();
+                var stream = socket.GetStream();
+                var buffer = new byte[4096];
+                _ = await stream.ReadAsync(buffer);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"));
+            });
+            Assert.Equal("ok", await http.GetStringAsync($"http://127.0.0.1:{port}/"));
+            await serve;
+        }
+        finally { listener.Stop(); }
+    }
+}

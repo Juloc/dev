@@ -54,3 +54,5 @@ from (select id from users order by created_at limit 1) as u, (values
   ('calendar', 'sync.failed', 'The calendar could not be read', 'The address answered with an error.', 'https://calendar.example/status', 'danger', interval '1 day', null),
   ('notes', 'note.shared', 'A note was shared with you', '', null, 'info', interval '2 days', now() - interval '1 day')
 ) as t(app, kind, title, body, link, level, ago, read_at);
+
+-- The runner (step 2b) is a program in another place: nothing of it is seeded. The pages of the chats show their empty state without a runner; the address is left unset on purpose (an address that does not answer would make every page wait five seconds).

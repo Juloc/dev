@@ -35,6 +35,7 @@ public static class RunnerApp
 
         app.MapGet("/v1/health", () => Results.Json(new { ok = true, version = Version }, Json));
         app.MapGet("/v1/accounts", () => Results.Json(new { accounts = sessions.Accounts() }, Json));
+        app.MapGet("/v1/projects", () => Results.Json(new { projects = sessions.Projects() }, Json));
         app.MapGet("/v1/sessions", () => Results.Json(new { sessions = sessions.List() }, Json));
         app.MapPost("/v1/sessions", async (HttpContext ctx) =>
         {

@@ -1,0 +1,171 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Dev.Integrations.Runner;
+
+/// <summary>The calls the page makes to the werkstatt runner (docs/RUNNER.md). One interface so a test can put a runner in memory.</summary>
+public interface IRunnerClient
+{
+    Task<RunnerReply<string>> HealthAsync(RunnerAccess access, CancellationToken ct);
+    Task<RunnerReply<IReadOnlyList<string>>> AccountsAsync(RunnerAccess access, CancellationToken ct);
+    Task<RunnerReply<IReadOnlyList<string>>> ProjectsAsync(RunnerAccess access, CancellationToken ct);
+    Task<RunnerReply<IReadOnlyList<RunnerSession>>> SessionsAsync(RunnerAccess access, CancellationToken ct);
+    Task<RunnerReply<RunnerSession>> StartAsync(RunnerAccess access, StartSessionInput input, CancellationToken ct);
+    Task<RunnerReply<RunnerSession>> StopAsync(RunnerAccess access, Guid id, CancellationToken ct);
+    Task<RunnerReply<IReadOnlyList<RunnerEvent>>> EventsAsync(RunnerAccess access, Guid id, int after, CancellationToken ct);
+}
+
+/// <summary>
+/// The client of the runner. Every call carries <c>Authorization: Bearer &lt;key&gt;</c> and nothing else secret; the key never goes to a log, an exception or an error text. A call has a time limit (5 s), an answer is read only up to 256 KiB
+/// (a longer one is an error, never memory), redirects are not followed (the key must never go where a redirect leads), and nothing is thrown for the network, a status or a body: the answer is a <see cref="RunnerReply{T}"/> with a stable code (CODE-04).
+/// </summary>
+public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerClient
+{
+    public const string ClientName = "runner";
+    public const int MaxAnswerBytes = 256 * 1024;
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    /// <summary>The limit of the HttpClient itself, a little above <see cref="Timeout"/>.</summary>
+    public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(8);
+
+    [GeneratedRegex(@"^[a-z0-9_.-]{1,40}$")]
+    private static partial Regex CodeText();
+
+    public async Task<RunnerReply<string>> HealthAsync(RunnerAccess access, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, "/v1/health", null, ct);
+        if (fail is not null) return fail.To<string>();
+        return Text(node?["version"]) is { } v && node?["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b ? RunnerReply<string>.Of(v) : RunnerReply<string>.Fail(RunnerCodes.BadAnswer);
+    }
+
+    public Task<RunnerReply<IReadOnlyList<string>>> AccountsAsync(RunnerAccess access, CancellationToken ct) => NamesAsync(access, "/v1/accounts", "accounts", ct);
+
+    public Task<RunnerReply<IReadOnlyList<string>>> ProjectsAsync(RunnerAccess access, CancellationToken ct) => NamesAsync(access, "/v1/projects", "projects", ct);
+
+    private async Task<RunnerReply<IReadOnlyList<string>>> NamesAsync(RunnerAccess access, string path, string field, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, path, null, ct);
+        if (fail is not null) return fail.To<IReadOnlyList<string>>();
+        if (node?[field] is not JsonArray array) return RunnerReply<IReadOnlyList<string>>.Fail(RunnerCodes.BadAnswer);
+        return RunnerReply<IReadOnlyList<string>>.Of([.. array.Select(Text).OfType<string>().Where(s => s.Length is > 0 and <= 64)]);
+    }
+
+    public async Task<RunnerReply<IReadOnlyList<RunnerSession>>> SessionsAsync(RunnerAccess access, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, "/v1/sessions", null, ct);
+        if (fail is not null) return fail.To<IReadOnlyList<RunnerSession>>();
+        if (node?["sessions"] is not JsonArray array) return RunnerReply<IReadOnlyList<RunnerSession>>.Fail(RunnerCodes.BadAnswer);
+        return RunnerReply<IReadOnlyList<RunnerSession>>.Of([.. array.Select(Session).OfType<RunnerSession>()]);
+    }
+
+    public async Task<RunnerReply<RunnerSession>> StartAsync(RunnerAccess access, StartSessionInput input, CancellationToken ct)
+    {
+        var body = new JsonObject { ["project"] = input.Project, ["account"] = input.Account, ["prompt"] = input.Prompt, ["name"] = input.Name };
+        var (fail, node) = await SendAsync(access, HttpMethod.Post, "/v1/sessions", body.ToJsonString(), ct);
+        if (fail is not null) return fail.To<RunnerSession>();
+        return Session(node) is { } s ? RunnerReply<RunnerSession>.Of(s) : RunnerReply<RunnerSession>.Fail(RunnerCodes.BadAnswer);
+    }
+
+    public async Task<RunnerReply<RunnerSession>> StopAsync(RunnerAccess access, Guid id, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Post, $"/v1/sessions/{id:D}/stop", "{}", ct);
+        if (fail is not null) return fail.To<RunnerSession>();
+        return Session(node) is { } s ? RunnerReply<RunnerSession>.Of(s) : RunnerReply<RunnerSession>.Fail(RunnerCodes.BadAnswer);
+    }
+
+    public async Task<RunnerReply<IReadOnlyList<RunnerEvent>>> EventsAsync(RunnerAccess access, Guid id, int after, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, $"/v1/sessions/{id:D}/events?after={Math.Max(0, after).ToString(CultureInfo.InvariantCulture)}", null, ct);
+        if (fail is not null) return fail.To<IReadOnlyList<RunnerEvent>>();
+        if (node?["events"] is not JsonArray array) return RunnerReply<IReadOnlyList<RunnerEvent>>.Fail(RunnerCodes.BadAnswer);
+        var list = new List<RunnerEvent>();
+        var last = Math.Max(0, after);      // the runner numbers an event by its place (1, 2, ...): every number is above the one asked for, and they rise
+        foreach (var e in array)
+            if (e is not null && Number(e["n"]) is { } n)
+            {
+                if (n <= last || n > int.MaxValue) return RunnerReply<IReadOnlyList<RunnerEvent>>.Fail(RunnerCodes.BadAnswer);
+                last = (int)n;
+                list.Add(new RunnerEvent((int)n, Date(e["time"]), Text(e["event"]) ?? "", Text(e["tool"]), Text(e["text"]) ?? ""));
+            }
+        return RunnerReply<IReadOnlyList<RunnerEvent>>.Of(list);
+    }
+
+    /// <summary>Why a call failed, before it is typed for the caller.</summary>
+    internal sealed record Failed(string Code, string? Detail)
+    {
+        public RunnerReply<T> To<T>() => RunnerReply<T>.Fail(Code, Detail);
+    }
+
+    /// <summary>One call: the failure (null when it worked) and the answer's JSON. Never throws for the network, a status or a body; a cancellation by the caller is rethrown.</summary>
+    private async Task<(Failed? Fail, JsonNode? Body)> SendAsync(RunnerAccess access, HttpMethod method, string path, string? json, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(access.BaseUrl.TrimEnd('/') + path, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !HeaderValueOk(access.Key))
+            return (new Failed(RunnerCodes.NotSet, null), null);
+        using var request = new HttpRequestMessage(method, uri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Key);
+        if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Timeout);
+        try
+        {
+            using var response = await factory.CreateClient(ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            var text = await ReadBoundedAsync(response.Content, MaxAnswerBytes, limit.Token);
+            if (text is null) return (new Failed(RunnerCodes.TooLarge, null), null);
+            JsonNode? node = null;
+            if (text.Length > 0)
+            {
+                try { node = JsonNode.Parse(text); }
+                catch (JsonException) { return (new Failed(RunnerCodes.BadAnswer, null), null); }
+            }
+            return response.IsSuccessStatusCode ? (null, node) : (Map((int)response.StatusCode, node), null);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (new Failed(RunnerCodes.Offline, "timeout"), null); }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException) { return (new Failed(RunnerCodes.Offline, "unreachable"), null); }
+    }
+
+    /// <summary>The body as text, or null when it is longer than <paramref name="max"/> bytes (read piece by piece, so a long or endless answer is never held).</summary>
+    internal static async Task<string?> ReadBoundedAsync(HttpContent content, int max, CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is > 0 and var declared && declared > max) return null;
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var memory = new MemoryStream();
+        var buffer = new byte[8192];
+        int n;
+        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            if (memory.Length + n > max) return null;
+            memory.Write(buffer, 0, n);
+        }
+        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+    }
+
+    /// <summary>What a status and a code of the runner mean here. The message of the runner is never passed on, only its short code.</summary>
+    internal static Failed Map(int status, JsonNode? body)
+    {
+        var code = Text(body?["error"]?["code"]);
+        var detail = code is not null && CodeText().IsMatch(code) ? code : null;
+        return status switch
+        {
+            401 or 403 => new Failed(RunnerCodes.Denied, detail),
+            >= 500 => new Failed(RunnerCodes.Offline, detail),
+            _ => new Failed(RunnerCodes.Refused, detail),
+        };
+    }
+
+    /// <summary>A header value of ours: printable ASCII only, so nothing can add a line to the request.</summary>
+    internal static bool HeaderValueOk(string value) => value.Length is > 0 and <= 512 && value.All(c => c is >= ' ' and <= '~');
+
+    private static RunnerSession? Session(JsonNode? n) =>
+        n is not null && Guid.TryParse(Text(n["id"]), out var id)
+            ? new RunnerSession(id, Text(n["project"]) ?? "", Text(n["account"]) ?? "", Text(n["name"]) ?? "", Text(n["state"]) ?? "stopped", Date(n["started"]), Date(n["lastEvent"]), Text(n["lastText"]) ?? "")
+            : null;
+
+    private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    private static long? Number(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : null;
+
+    private static DateTimeOffset? Date(JsonNode? n) => Text(n) is { } s && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+}
