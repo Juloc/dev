@@ -146,14 +146,14 @@ public sealed record RunnerKeyMade(string Key, string Sha256)
 
 /// <summary>
 /// Makes a new runner key: 32 random bytes, sealed into the settings, shown ONCE. The old key stops working at once (the runner takes the new SHA-256 only when its owner changes it, so the link is broken until then and the page says so). A dangerous step with a
-/// step-up (AUTH-15): the button of its form is the confirmation, and the proof is used up. The history gets <c>runner.key</c> without the key.
+/// step-up (AUTH-15): the button of its form is the confirmation. The history gets <c>runner.key</c> without the key.
 /// </summary>
 [NoTool("it makes the key to the runner; never a tool (TOOL-04)")]
 public sealed class MakeRunnerKey(RunnerLink link, AuditStore audit) : Service<None, RunnerKeyMade>
 {
     public const string Purpose = "runner.key";
 
-    public override ServiceInfo Info => new(Op.Execute, DevPermissions.Runner, Area.Admin) { StepUp = Purpose, SpendsProof = true, Secret = true };
+    public override ServiceInfo Info => new(Op.Execute, DevPermissions.Runner, Area.Admin) { StepUp = Purpose, Secret = true };
 
     protected override async ValueTask<Result<RunnerKeyMade>> Run(Call<None> c)
     {

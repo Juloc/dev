@@ -13,9 +13,11 @@ public class RunnerClientTests
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
         public List<HttpRequestMessage> Seen { get; } = [];
+        public List<string> Bodies { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Seen.Add(request);
+            Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
             return await answer(request, ct);
         }
     }
@@ -44,6 +46,7 @@ public class RunnerClientTests
         var request = Assert.Single(handler.Seen);
         Assert.Equal("Bearer " + Key, request.Headers.Authorization!.ToString());
         Assert.DoesNotContain(Key, request.RequestUri!.ToString());
+        Assert.DoesNotContain(Key, Assert.Single(handler.Bodies));
         Assert.Equal("http://192.0.2.10:8780/v1/health", request.RequestUri.ToString());
     }
 
@@ -66,8 +69,7 @@ public class RunnerClientTests
         Assert.Equal("hi", sessions[0].LastText);
         var started = await client.StartAsync(Access, new StartSessionInput("alpha", "one", "do it", "n"), default);
         Assert.Equal(id, started.Value!.Id);
-        var post = handler.Seen.Single(r => r.Method == HttpMethod.Post);
-        Assert.Contains("\"project\":\"alpha\"", await post.Content!.ReadAsStringAsync());
+        Assert.Contains("\"project\":\"alpha\"", Assert.Single(handler.Bodies, b => b.Length > 0));
         var events = (await client.EventsAsync(Access, id, -5, default)).Value!;
         Assert.Equal(3, events[0].N);
         Assert.Contains("after=0", handler.Seen[^1].RequestUri!.Query);
@@ -77,9 +79,8 @@ public class RunnerClientTests
     public async Task A_call_that_takes_longer_than_five_seconds_is_runner_offline()
     {
         var (client, _) = Make(async (_, ct) => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("{}"); });
-        var run = client.HealthAsync(Access, default);
-        // the limit is five seconds of real time: wait for it (the test costs those seconds on purpose)
-        var reply = await run;
+        // the limit is five seconds of real time: the test waits for it on purpose
+        var reply = await client.HealthAsync(Access, default);
         Assert.Equal(RunnerCodes.Offline, reply.Code);
     }
 
@@ -98,7 +99,7 @@ public class RunnerClientTests
     [InlineData(500, "internal", RunnerCodes.Offline)]
     public async Task A_status_of_the_runner_becomes_a_stable_code(int status, string code, string expected)
     {
-        var (client, _) = Make((_, _) => Task.FromResult(Json($$"""{"error":{"code":"{{code}}","message":"text with {{Key}} inside"}}""", (HttpStatusCode)status)));
+        var (client, _) = Make((_, _) => Task.FromResult(Json($$$"""{"error":{"code":"{{{code}}}","message":"text with {{{Key}}} inside"}}""", (HttpStatusCode)status)));
         var reply = await client.StartAsync(Access, new StartSessionInput("a", "b", "", ""), default);
         Assert.Equal(expected, reply.Code);
         Assert.Equal(code, reply.Detail);
