@@ -5,6 +5,9 @@ using Base.Service;
 using Base.Ui;
 using Base.Web;
 using Base.Web.Settings;
+using Dev.Integrations.Runner;
+using Dev.Runner;
+using Dev.Sessions;
 
 namespace Dev;
 
@@ -32,10 +35,13 @@ public static class DevHost
             new("/", "nav.overview", "list", Permissions.Session),
             new("/queue", "nav.queue", "list", Permissions.Session),
             new("/environments", "nav.envs", "list", Permissions.Session),
-            new("/chats", "nav.chats", "list", Permissions.Session),
+            new("/chats", "nav.chats", "bot", DevPermissions.Runner),
             new("/pc", "nav.pc", "list", Permissions.Session),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+            // the link to the runner (OPS-03): an area of the settings, for the administrator
+            new("/settings/runner", "runner.set.title", "link", DevPermissions.Runner, SettingsGroup: "settings.group.system", SubKey: "runner.set.sub"),
         ],
+        Settings = RunnerSettingRules.All,
         // one administrator: the first account comes from the setup code (or, linked to JulOS through install.json, from the hub sign-in), every other person only by an invitation of an administrator (AUTH-11); there is no self sign-up
         Roles = [new(Roles.Admin, new Localized("Administrator", "Administration"))],
     };
@@ -50,6 +56,10 @@ public static class DevHost
         configure?.Invoke(builder);
         var definition = options is null ? Options : options(Options);
         builder.AddBase(definition);
+        // the link to the werkstatt runner: one named client without redirects (the key is never sent to where a redirect leads), the finder of address and key, and the client itself
+        builder.Services.AddHttpClient(RunnerClient.ClientName).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5) });
+        builder.Services.AddSingleton<RunnerLink>();
+        builder.Services.AddSingleton<IRunnerClient, RunnerClient>();   // not TryAdd: a test puts a runner in memory after this
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
