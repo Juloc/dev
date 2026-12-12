@@ -6,4 +6,4 @@ Not checked: the app as a JulOS desk window and the hub sign-in live (nothing is
 
 Next: the answers to section 10, then step 1, the Dev Linux image.
 
-Step 1 (Dev Linux image): files written in `linux/` and `docs/LINUX.md` on branch `step-1-linux`, not built yet.
+Step 1 (Dev Linux image, `linux/`): built and tried inside the old dev container; all tools there, the inner Docker can only be tested on the host (docs/LINUX.md). Next: the trial on the host, with the owner's yes.
