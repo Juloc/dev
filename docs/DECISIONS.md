@@ -16,3 +16,4 @@
 14. The owner's several Claude accounts are switched by hand in 1.0; automatic switching waits until Anthropic's terms are checked, because switching to dodge a limit may break them (2026-12-12).
 15. An app's code lives on GitHub (public: checks in Actions; private: checks local) or only locally; an own git server comes later (the owner, 2026-12-12).
 16. The App Builder uses Claude Code and Codex CLI with several accounts each and the family's `ai` gateway (OpenRouter free models, API models) for small jobs; a lead agent assigns each step to an engine, account and model, because the owner has several accounts and the cheap ones should do the simple work (the owner, 2026-12-12).
+17. The runner is one small program with no package: tmux sessions per project, hook events appended to a file per session, state derived from them; every program starts with an argument list (step 2a, 2026-12-12).

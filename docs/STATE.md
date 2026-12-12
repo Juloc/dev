@@ -7,3 +7,5 @@ Not checked: the app as a JulOS desk window and the hub sign-in live (nothing is
 Next: the answers to section 10, then step 1, the Dev Linux image.
 
 Step 1 (Dev Linux image, `linux/`): built and tried inside the old dev container; all tools there, the inner Docker can only be tested on the host (docs/LINUX.md). Next: the trial on the host, with the owner's yes.
+
+Step 2a (`src/Dev.Runner`, docs/RUNNER.md): the `werkstatt-runner` starts and stops `claude` sessions in tmux and collects hook events; tested with a fake engine, not yet with the real `claude`. Next: step 2b, the page side.

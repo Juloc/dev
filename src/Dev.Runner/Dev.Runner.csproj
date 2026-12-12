@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>Dev.Runner</AssemblyName>
+    <RootNamespace>Dev.Runner</RootNamespace>
+    <!-- the entry point has its own name, so the tests can reference this project -->
+    <StartupObject>Dev.Runner.RunnerProgram</StartupObject>
+    <!-- no package at all (CODE-02): only the shared framework -->
+  </PropertyGroup>
+</Project>
