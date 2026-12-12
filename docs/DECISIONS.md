@@ -7,3 +7,5 @@
 5. The PC is woken automatically when the queue is long; switching it off stays the owner's (the owner, 2026-12-11).
 6. The skeleton has no self sign-up: the first account is made with the setup code, and the only role is administrator (plan section 6, base AUTH-11). Linked to JulOS through `install.json`, the base asks no setup code and sends `/sign-in` to JulOS (base 2.0.0-dev.63, as Todo does).
 7. Step 0 is built on the base's `dev` branch (2.0.0-dev.68, made with `new-app.sh --head`), not on v1.4.0, because the family's apps and the JulOS desk run on 2.0 and there is no 2.0 tag yet. `Embeddable = true` lets JulOS show Dev as a desk window, as Todo and Remote do (2026-12-11).
+8. Dev is the workshop of JulOS: an agent asks, plans, builds, previews, installs and updates apps on a page, without a command line; load, queue and PC are parts of it (the owner, 2026-12-12). Plan version 1 is replaced.
+9. Dev is one small Linux without desktop and RDP, and it replaces the old dev container after a trial (the owner, 2026-12-12).
