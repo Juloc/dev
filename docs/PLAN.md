@@ -118,9 +118,23 @@ Each step runs on its own branch, built by Sonnet, reviewed by Opus (C-20), chec
 7. **Install and update** through docker-app.
 8. **Move** from the old dev container (owner's yes), review, README, release 1.0 (owner's yes).
 
-## 10. Open questions (2026-12-12)
+## 10. The owner's answers (2026-12-12)
 
-1. Engine: the normal `claude` CLI with the owner's login and our tools (proposal), or the Agent SDK with an API key (paid per use)?
-2. First version: new apps only, or existing family apps too?
-3. The name people see: "Dev", "Werkstatt" or "Studio"?
-4. During the move: the Claude desktop app stays in the old container until Dev can do everything (proposal), or it goes at once?
+1. **Engine:** the normal `claude` CLI with the owner's Max login and our tools and skills.
+2. **First version:** new apps and changes to the family's existing apps.
+3. **Name:** "App Builder" (building new apps and editing apps).
+4. **Move:** the Claude desktop app stays in the old container until the App Builder can do everything; then the move, with the owner's yes.
+
+## 11. More than one person (owner, 2026-12-12)
+
+- **Roles:** editing the family's existing apps is for the administrator only. **Making new apps** is also open to other people of the household (a second role, for example the owner's wife).
+- **GitHub per person:** a person connects her own GitHub account (the base's outside accounts) and chooses per app **public** or **private**.
+  - **Public:** checks and image builds run in GitHub Actions, not on the home server.
+  - **Private:** checks run locally through the queue (server or PC), and the page shows the load.
+  - **Only local** (proposal, question below): no GitHub at all; the repository lives in the Dev Linux, checks run locally, Dev backs it up. For someone who has no GitHub account.
+- **Claude login per person:** open. A Claude subscription belongs to one person; whether another person may work on the owner's login is not checked and is probably not allowed. Proposal: every person who builds signs in with her own Claude account in her own session of the Dev Linux (question below).
+
+## 12. Open questions
+
+1. Making new apps without GitHub ("only local") as a third choice?
+2. Claude for other people: an own Claude account each (proposal), or only the owner builds and others only describe what they want?

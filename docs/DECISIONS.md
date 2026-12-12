@@ -9,3 +9,6 @@
 7. Step 0 is built on the base's `dev` branch (2.0.0-dev.68, made with `new-app.sh --head`), not on v1.4.0, because the family's apps and the JulOS desk run on 2.0 and there is no 2.0 tag yet. `Embeddable = true` lets JulOS show Dev as a desk window, as Todo and Remote do (2026-12-11).
 8. Dev is the workshop of JulOS: an agent asks, plans, builds, previews, installs and updates apps on a page, without a command line; load, queue and PC are parts of it (the owner, 2026-12-12). Plan version 1 is replaced.
 9. Dev is one small Linux without desktop and RDP, and it replaces the old dev container after a trial (the owner, 2026-12-12).
+10. The engine is the normal `claude` CLI with the owner's own login plus our MCP tools and skills, not the Agent SDK, because the SDK needs a paid API key and loses Remote Control (the owner, 2026-12-12).
+11. The app is called "App Builder"; editing existing apps is for the administrator, making new apps also for other people of the household (the owner, 2026-12-12).
+12. Public apps are checked and built in GitHub Actions, private apps locally through the queue (the owner, 2026-12-12).
