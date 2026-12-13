@@ -57,6 +57,9 @@ err.runner_bad_answer = The runner gave an answer that cannot be read.
 err.runner_too_large = The runner's answer is too large.
 err.runner_session_gone = The runner has no such session.
 err.runner_question_gone = The question is not open any more (answered or timed out).
+err.tool_busy = The tool is being updated or rolled back right now. Try again when it is done.
+err.tool_no_previous = There is no previous version to go back to.
+err.runner_tool_gone = The runner has no such tool.
 history.runner.key = Made a new runner key
 history.runner.url = Changed the runner address
 

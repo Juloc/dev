@@ -12,10 +12,24 @@ public static class RunnerProgram
         RunnerConfig config;
         try { config = RunnerConfig.FromEnvironment(Environment.GetEnvironmentVariable); }
         catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 2; }
-        var app = RunnerApp.Build(config, HookPrefix(), "http://" + config.Listen);
+        if (args.Length >= 1 && args[0] == "tools") return await Tools.ToolsCli.Run(args[1..], ToolManagerFor(config.StateDir), Console.Out);
+        var tools = Tools.ToolsConfig.FromEnvironment(Environment.GetEnvironmentVariable, config.StateDir, SelfCommand());
+        var app = RunnerApp.Build(config, HookPrefix(), "http://" + config.Listen, tools);
+        var nightly = new Tools.ToolNightly(app.Services.GetRequiredService<Tools.ToolManager>(), TimeProvider.System);
+        _ = nightly.Loop(app.Lifetime.ApplicationStopping);
         await app.RunAsync();
         return 0;
     }
+
+    /// <summary>This program as a command (its own binary, or "dotnet &lt;dll&gt;"), for the nightly tools job.</summary>
+    public static string[] SelfCommand()
+    {
+        var exe = Environment.ProcessPath ?? "Dev.Runner";
+        return Path.GetFileNameWithoutExtension(exe) == "dotnet" ? [exe, typeof(RunnerProgram).Assembly.Location] : [exe];
+    }
+
+    static Tools.ToolManager ToolManagerFor(string stateDir) =>
+        new(Tools.ToolsConfig.FromEnvironment(Environment.GetEnvironmentVariable, stateDir, SelfCommand()), Tools.ToolManager.CreateHttpClient(), TimeProvider.System);
 
     /// <summary>How a hook starts this program again: its own binary, or "dotnet &lt;dll&gt;" when run from the dll. Quoted for the shell.</summary>
     public static string HookPrefix()

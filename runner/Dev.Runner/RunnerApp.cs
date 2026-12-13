@@ -11,12 +11,16 @@ public static class RunnerApp
 
     public static string Version => typeof(RunnerApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0";
 
-    public static WebApplication Build(RunnerConfig config, string hookCommandPrefix, string listenUrl)
+    public static WebApplication Build(RunnerConfig config, string hookCommandPrefix, string listenUrl, Tools.ToolsConfig? toolsConfig = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls(listenUrl);
         builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = MaxBody);
         builder.Logging.ClearProviders();
+        // the coding tools (docs/RUNNER.md, Tools); the nightly timer is started by RunnerProgram, not here
+        builder.Services.AddSingleton(new Tools.ToolManager(
+            toolsConfig ?? Tools.ToolsConfig.FromEnvironment(Environment.GetEnvironmentVariable, config.StateDir, [Environment.ProcessPath ?? "Dev.Runner"]),
+            Tools.ToolManager.CreateHttpClient(), TimeProvider.System));
         var app = builder.Build();
         var sessions = new SessionService(config, new Tmux(config), hookCommandPrefix, TimeProvider.System);
         // claude reaches the MCP endpoint over loopback and the port this runner really listens on
@@ -45,6 +49,8 @@ public static class RunnerApp
             catch (BadHttpRequestException) { await Fail(ctx, new ApiException(413, "body_too_large", "the body is too large")); }
             catch (Exception) when (!ctx.Response.HasStarted) { await Fail(ctx, new ApiException(500, "internal", "the runner failed")); }
         });
+
+        Tools.ToolRoutes.Map(app, app.Services.GetRequiredService<Tools.ToolManager>());
 
         app.MapGet("/v1/health", () => Results.Json(new { ok = true, version = Version }, Json));
         app.MapGet("/v1/accounts", () => Results.Json(new { accounts = sessions.Accounts() }, Json));
