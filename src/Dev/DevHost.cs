@@ -5,6 +5,8 @@ using Base.Service;
 using Base.Ui;
 using Base.Web;
 using Base.Web.Settings;
+using Dev.DockerApp;
+using Dev.Integrations.DockerApp;
 using Dev.Integrations.Runner;
 using Dev.Runner;
 using Dev.Sessions;
@@ -41,7 +43,7 @@ public static class DevHost
             // the link to the runner (OPS-03): an area of the settings, for the administrator
             new("/settings/runner", "runner.set.title", "link", DevPermissions.Runner, SettingsGroup: "settings.group.system", SubKey: "runner.set.sub"),
         ],
-        Settings = RunnerSettingRules.All,
+        Settings = [.. RunnerSettingRules.All, .. DockerAppSettingRules.All],
         // one administrator: the first account comes from the setup code (or, linked to JulOS through install.json, from the hub sign-in), every other person only by an invitation of an administrator (AUTH-11); there is no self sign-up
         Roles = [new(Roles.Admin, new Localized("Administrator", "Administration"))],
     };
@@ -60,6 +62,10 @@ public static class DevHost
         builder.Services.AddHttpClient(RunnerClient.ClientName).ConfigureHttpClient(h => h.Timeout = RunnerClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
         builder.Services.AddSingleton<RunnerLink>();
         builder.Services.AddSingleton<IRunnerClient, RunnerClient>();   // not TryAdd: a test puts a runner in memory after this
+        // the link to the docker app's install door: the same kind of client (no redirect, proxy or cookies, guarded connection), the finder of address and key (the key comes from the base's connect, scope install)
+        builder.Services.AddHttpClient(DockerAppClient.ClientName).ConfigureHttpClient(h => h.Timeout = DockerAppClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
+        builder.Services.AddSingleton<DockerAppLink>();
+        builder.Services.AddSingleton<IDockerAppClient, DockerAppClient>();   // not TryAdd: a test puts the docker app in memory after this
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
