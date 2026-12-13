@@ -20,3 +20,5 @@ Step 4 (branch `step-4-loop`): the MCP server `werkstatt` has `check_run`, `vers
 Step 6a (branch `step-6a-tools`): the runner keeps the coding tools in a tools folder with version folders and `current`, updates them nightly and on request (checksum, self-test, way back), API `/v1/tools`; the app has `Service/Tools/` (no page). Not done: the session PATH from version folders is not wired in; not checked against the real vendors (docs/RUNNER.md, Tools).
 
 Full check after merging the SDK engine, step 4 and step 6a (13 Dec): build, tests and walkthrough green; red only on CODE-06 (decision above). Runner tests: 125 green, 6 EndToEnd tests skipped on a machine without tmux (they say so in the result).
+
+Step 7a (store door): services `ListStoreApps`, `InstallApp`, `UpdateApp`, `UninstallApp`, `GetInstallJob` (`Service/Store/`) and the client `Integrations/DockerApp/`; setting `dockerapp.url`, permission `dev.store`; no page yet. Not checked: against the real docker app (tests use an in-memory handler).
