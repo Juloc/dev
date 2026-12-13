@@ -66,7 +66,7 @@ public class RunnerToolsClientTests
     [InlineData("not_found", HttpStatusCode.NotFound, "runner_tool_gone")]
     public async Task The_runners_refusals_become_stable_errors(string code, HttpStatusCode status, string expected)
     {
-        var handler = new Handler((_, _) => Json($$"""{"error":{"code":"{{code}}","message":"m"}}""", status));
+        var handler = new Handler((_, _) => Json("{\"error\":{\"code\":\"" + code + "\",\"message\":\"m\"}}", status));
         var reply = await new RunnerClient(new Factory(handler)).RollbackToolAsync(Access, "gh", default);
         Assert.Equal(expected, ToolErrors.From(reply).Code);
     }
