@@ -17,10 +17,13 @@ public sealed record RunnerConfig(
     string? SdkDirectory = null,
     string NodeBinary = "node",
     string TmuxBinary = "tmux",
-    BuildSettings? Build = null)
+    BuildSettings? Build = null,
+    ShotSettings? Shots = null)
 {
     /// <summary>The settings of check_run and version_save (RUNNER_CHECK_CMD, RUNNER_CHECK_TIMEOUT_MINUTES, RUNNER_GIT_AUTHOR).</summary>
     public BuildSettings BuildTools => Build ?? new BuildSettings();
+
+    public ShotSettings ShotTools => Shots ?? new ShotSettings();
 
     /// <summary>How long the tool ask waits for the owner (RUNNER_ASK_TIMEOUT_MINUTES, default 30).</summary>
     public TimeSpan AskWait => AskTimeout ?? TimeSpan.FromMinutes(30);
@@ -55,6 +58,7 @@ public sealed record RunnerConfig(
             SdkDirectory: get("RUNNER_SDK_DIR") is { Length: > 0 } sd ? Path.GetFullPath(sd) : null,
             NodeBinary: get("RUNNER_NODE") is { Length: > 0 } nb ? nb : "node",
             TmuxBinary: get("RUNNER_TMUX") is { Length: > 0 } tb ? tb : "tmux",
-            Build: BuildSettings.FromEnvironment(get));
+            Build: BuildSettings.FromEnvironment(get),
+            Shots: ShotSettings.FromEnvironment(get));
     }
 }

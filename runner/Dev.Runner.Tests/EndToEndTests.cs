@@ -217,7 +217,7 @@ public sealed class EndToEndTests : IAsyncLifetime
         var init = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-06-18" } }));
         Assert.Equal("werkstatt", init.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString());
         var tools = (await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 2, method = "tools/list" }))).GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order().ToArray();
-        Assert.Equal(["ask", "plan_set", "progress", "step_update"], tools);
+        Assert.Equal(["ask", "check_run", "kit_lookup", "plan_set", "progress", "rule_lookup", "screenshot", "step_update", "version_save"], tools);
         var unknown = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 3, method = "nope/nothing" }));
         Assert.Equal(-32601, unknown.GetProperty("error").GetProperty("code").GetInt32());
         Assert.Equal(3, unknown.GetProperty("id").GetInt32());

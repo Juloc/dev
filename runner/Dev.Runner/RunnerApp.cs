@@ -70,6 +70,11 @@ public static class RunnerApp
             sessions.Events(gid, int.MaxValue);   // 404 for a session that does not exist
             return Results.Json(sessions.Work.For(gid).View(), Json);
         });
+        app.MapGet("/v1/sessions/{id}/shots/{runId}/{file}", (string id, string runId, string file) =>
+        {
+            var path = ShotTools.Resolve(config.StateDir, ParseId(id), runId, file) ?? throw new ApiException(404, "not_found", "no such picture");
+            return Results.File(path, "image/png");
+        });
         app.MapPost("/v1/sessions/{id}/answers", async (HttpContext ctx, string id) =>
         {
             var gid = ParseId(id);
