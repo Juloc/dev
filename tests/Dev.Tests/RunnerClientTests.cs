@@ -109,6 +109,32 @@ public class RunnerClientTests
     }
 
     [Fact]
+    public async Task Work_carries_the_picture_runs_and_a_picture_is_fetched_with_the_key_and_capped()
+    {
+        var id = Guid.NewGuid();
+        var (client, handler) = Make((r, _) => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/work")
+            ? Json("""{"plan":[],"live":{"text":""},"questions":[],"shots":[{"id":"20261213-100000","time":"2026-12-13T10:00:00+00:00","ok":true,"error":null,"files":["home-375.png","../bad.png"]}]}""")
+            : r.RequestUri.AbsolutePath.EndsWith("big.png") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[RunnerClient.MaxShotBytes + 1]) }
+            : r.RequestUri.AbsolutePath.EndsWith("gone.png") ? Json("{}", HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
+        var shot = (await client.WorkAsync(Access, id, default)).Value!.Shots!.Single();
+        Assert.True(shot.Ok);
+        Assert.Equal(["home-375.png"], shot.Files);
+        var png = await client.ShotAsync(Access, id, "20261213-100000", "home-375.png", default);
+        Assert.Equal([1, 2, 3], png.Value);
+        Assert.Equal("Bearer " + Key, handler.Seen[^1].Headers.Authorization!.ToString());
+        Assert.Equal($"http://192.0.2.10:8780/v1/sessions/{id:D}/shots/20261213-100000/home-375.png", handler.Seen[^1].RequestUri!.ToString());
+        Assert.Equal(RunnerCodes.TooLarge, (await client.ShotAsync(Access, id, "20261213-100000", "big.png", default)).Code);
+        Assert.Equal(RunnerCodes.Refused, (await client.ShotAsync(Access, id, "20261213-100000", "gone.png", default)).Code);
+        var calls = handler.Seen.Count;
+        Assert.False((await client.ShotAsync(Access, id, "../x", "a.png", default)).Ok);
+        Assert.False((await client.ShotAsync(Access, id, "20261213-100000", "../a.png", default)).Ok);
+        Assert.Equal(calls, handler.Seen.Count);   // a bad name never leaves the app
+        var (old, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":""},"questions":[]}""")));
+        Assert.Empty((await old.WorkAsync(Access, id, default)).Value!.Shots!);
+    }
+
+    [Fact]
     public void An_answer_needs_a_choice_or_a_text_within_limits()
     {
         var s = Guid.NewGuid();

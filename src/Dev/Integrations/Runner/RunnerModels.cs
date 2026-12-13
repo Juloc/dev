@@ -23,8 +23,11 @@ public sealed record RunnerCheck(DateTimeOffset? Time, bool Green, int Seconds, 
 /// <summary>One saved version (tool version_save): the short hash of the commit on the session's branch.</summary>
 public sealed record RunnerVersion(DateTimeOffset? Time, string Hash, string Message, string Branch);
 
-/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time), the open questions, the last checks (20) and the saved versions (50). An older runner sends no checks and versions: both are then empty.</summary>
-public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions, IReadOnlyList<RunnerCheck>? Checks = null, IReadOnlyList<RunnerVersion>? Versions = null);
+/// <summary>One run of the tool screenshot: Files are the png names (fetch one with <c>IRunnerClient.ShotAsync</c>); Error is cannot_run, or the last lines of the output.</summary>
+public sealed record RunnerShot(string Id, DateTimeOffset? Time, bool Ok, string? Error, IReadOnlyList<string> Files);
+
+/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time), the open questions, the last checks (20) the saved versions (50) and the last 10 picture runs. An older runner sends no checks, versions and shots: they are then empty.</summary>
+public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions, IReadOnlyList<RunnerCheck>? Checks = null, IReadOnlyList<RunnerVersion>? Versions = null, IReadOnlyList<RunnerShot>? Shots = null);
 
 public sealed record StartSessionInput(string Project, string Account, string Prompt, string Name);
 
