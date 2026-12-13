@@ -40,7 +40,11 @@ public static class HookRecorder
                 case "Stop":
                     // The Stop input carries no text, only transcript_path (checked in Claude Code 2.1.346: the field
                     // "last_assistant_message" does not exist). The last assistant text is read from the end of that file.
-                    text = Cut(LastAssistantText(Str(r, "transcript_path")), MaxText);
+                    // the SDK engine sends the text itself (Stop input of the SDK has last_assistant_message)
+                    text = Cut(Str(r, "last_assistant_message") ?? LastAssistantText(Str(r, "transcript_path")), MaxText);
+                    break;
+                case "SessionEnd":
+                    text = Cut(Str(r, "reason"), MaxText);
                     break;
                 case "Notification":
                     text = Cut(Str(r, "message"), MaxText);

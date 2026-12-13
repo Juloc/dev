@@ -21,7 +21,7 @@ public sealed class Tmux(RunnerConfig config)
 
     public (int Code, string Out) Run(IEnumerable<string> args)
     {
-        var psi = new ProcessStartInfo("tmux") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        var psi = new ProcessStartInfo(config.TmuxBinary) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var a in Prefix().Concat(args)) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("tmux did not start");
         p.StandardInput.Close();

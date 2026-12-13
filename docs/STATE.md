@@ -12,3 +12,5 @@ Step 2b (merged into `dev`, review fixed: address change needs step-up, link-loc
 Step 3a (branch `step-3a-mcp`): the runner serves the MCP server `werkstatt` (`ask`, `plan_set`, `step_update`, `progress`) at `/mcp/<session>` (loopback only, token per session), has `GET /v1/sessions/{id}/work` and `POST /v1/sessions/{id}/answers`, and hands the skill `neue-app` to its sessions (docs/RUNNER.md). The app side: `RunnerClient.WorkAsync/AnswerAsync`, services `Service/Work/` (`GetWork`, `AnswerQuestion`, both permission `dev.runner` like the sessions), no pages yet. Not checked: against the real `claude`; the runner tests ran with a stand-in for tmux (tmux is not installed on the build machine).
 
 Base 2.0.0 (13 Dec): the copy in `base/` is the release v2.0.0; full check green after step 3a merged.
+
+Branch `sdk-engine`: second engine `runner/engine-sdk/` (Agent SDK 0.3.346, account `api-guthaben`, budget per session); tested with stubs only, never with a real key or the real SDK run.

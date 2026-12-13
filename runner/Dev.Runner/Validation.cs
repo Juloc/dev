@@ -14,6 +14,8 @@ public static partial class Validation
 {
     public const int MaxPrompt = 8000;
     public const int MaxName = 80;
+    public const decimal MaxBudgetUsd = 1000m;
+    public const string DefaultSdkModel = "claude-sonnet-5-5";   // C-20: builds on Sonnet
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex Kebab();
@@ -34,6 +36,28 @@ public static partial class Validation
         if (parent is null || !string.Equals(parent.TrimEnd(Path.DirectorySeparatorChar), realRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal))
             throw new ApiException(400, code, $"{what} leaves its root");
         return path;
+    }
+
+    [GeneratedRegex("^claude-[a-z0-9][a-z0-9.-]{0,62}$")]
+    private static partial Regex ModelName();
+
+    /// <summary>The model of an SDK session: null gives the default (Sonnet); anything but a claude model name is refused.</summary>
+    public static string Model(string? model)
+    {
+        if (model is null or "") return DefaultSdkModel;
+        if (!ModelName().IsMatch(model)) throw new ApiException(400, "invalid_model", "the model must be a claude model name such as claude-sonnet-5-5");
+        return model;
+    }
+
+    public static decimal Budget(decimal usd) =>
+        usd > 0 && usd <= MaxBudgetUsd ? usd : throw new ApiException(400, "invalid_budget", $"the budget must be above 0 and at most {MaxBudgetUsd} USD");
+
+    /// <summary>True when the path is the folder itself or lies below it (compared as full paths, no ..).</summary>
+    public static bool IsInside(string path, string folder)
+    {
+        var full = Path.GetFullPath(path).TrimEnd('/');
+        var root = Path.GetFullPath(folder).TrimEnd('/');
+        return full == root || full.StartsWith(root + "/", StringComparison.Ordinal);
     }
 
     public static string? Prompt(string? prompt)

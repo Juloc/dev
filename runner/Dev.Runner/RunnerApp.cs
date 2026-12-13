@@ -32,6 +32,11 @@ public static class RunnerApp
                     await Mcp(ctx, sessions);
                     return;
                 }
+                if (ctx.Request.Path.StartsWithSegments("/hook"))
+                {
+                    await Hook(ctx, sessions, config.StateDir);
+                    return;
+                }
                 if (!KeyCheck.Matches(ctx.Request.Headers.Authorization, config.KeySha256))
                     throw new ApiException(401, "unauthorized", "the key is missing or wrong");
                 await next();
@@ -86,6 +91,20 @@ public static class RunnerApp
         if (answer is null) { ctx.Response.StatusCode = 202; return; }
         ctx.Response.ContentType = "application/json";
         await ctx.Response.WriteAsync(answer);
+    }
+
+    /// <summary>POST /hook/{session}: the SDK engine posts the same hook JSON the claude hooks read. Same rules as /mcp (loopback, the session's token, bare statuses); the body becomes one event line.</summary>
+    static async Task Hook(HttpContext ctx, SessionService sessions, string stateDir)
+    {
+        var segments = ctx.Request.Path.Value!.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (!Dev.Runner.Mcp.IsLocal(ctx.Connection.RemoteIpAddress)) { ctx.Response.StatusCode = 403; return; }
+        if (segments.Length != 2 || !Guid.TryParseExact(segments[1], "D", out var id)
+            || !sessions.Tokens.Matches(id, (string?)ctx.Request.Headers.Authorization))
+        { ctx.Response.StatusCode = 401; return; }
+        if (!HttpMethods.IsPost(ctx.Request.Method)) { ctx.Response.StatusCode = 405; return; }
+        var body = await ReadAll(ctx, MaxBody);
+        HookRecorder.Append(stateDir, id, HookRecorder.BuildLine(body, DateTimeOffset.UtcNow));
+        ctx.Response.StatusCode = 204;
     }
 
     static Guid ParseId(string id) =>

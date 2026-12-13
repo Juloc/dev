@@ -6,7 +6,7 @@ public sealed record SessionMeta(Guid Id, string Project, string Account, string
 
 public sealed record SessionInfo(Guid Id, string Project, string Account, string Name, string State, string Started, string? LastEvent, string LastText);
 
-public sealed record StartRequest(string? Project, string? Account, string? Prompt, string? Name);
+public sealed record StartRequest(string? Project, string? Account, string? Prompt, string? Name, string? Model = null);
 
 /// <summary>Starts and stops the sessions. State lives in files under RUNNER_STATE, so a restart of the runner loses nothing.</summary>
 public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCommandPrefix, TimeProvider clock)
@@ -21,9 +21,20 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
     string MetaPath(Guid id) => Path.Combine(MetaDir, id.ToString("D") + ".json");
     string SettingsPath(Guid id) => Path.Combine(config.StateDir, "settings", id.ToString("D") + ".json");
 
-    public IReadOnlyList<string> Accounts() =>
-        !Directory.Exists(config.AccountsRoot) ? [] :
-        Directory.EnumerateDirectories(config.AccountsRoot).Select(Path.GetFileName).Where(Validation.IsKebab).Select(n => n!).Order().ToList();
+    /// <summary>The name of the SDK engine as an account in the list (the API credit). It is offered only while the key file is usable.</summary>
+    public const string SdkAccount = "api-guthaben";
+    string SdkJobPath(Guid id) => Path.Combine(config.StateDir, "sdk", id.ToString("D") + ".json");
+
+    /// <summary>The key file of the SDK engine is usable: it is named, it is a plain file and its mode is exactly 600 (owner reads and writes, nobody else). The content is never read here.</summary>
+    public bool SdkKeyUsable() => SdkKey.Usable(config.AnthropicKeyFile);
+
+    public IReadOnlyList<string> Accounts()
+    {
+        var list = !Directory.Exists(config.AccountsRoot) ? [] :
+            Directory.EnumerateDirectories(config.AccountsRoot).Select(Path.GetFileName).Where(n => Validation.IsKebab(n) && n != SdkAccount).Select(n => n!).Order().ToList();
+        if (SdkKeyUsable()) list.Add(SdkAccount);
+        return list;
+    }
 
     /// <summary>The kebab-case folders directly under the projects root (links leaving the root are left out), sorted, at most 200.</summary>
     public IReadOnlyList<string> Projects()
@@ -71,8 +82,12 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
     public SessionInfo Start(StartRequest req)
     {
         var projectDir = Validation.Folder(req.Project, config.ProjectsRoot, "invalid_project", "the project");
-        Validation.Folder(req.Account, config.AccountsRoot, "invalid_account", "the account");
+        var sdk = req.Account == SdkAccount;
+        if (sdk) { if (!SdkKeyUsable()) throw new ApiException(400, "invalid_account", "the API credit account is not available (key file missing or its mode is not 600)"); }
+        else Validation.Folder(req.Account, config.AccountsRoot, "invalid_account", "the account");
         var prompt = Validation.Prompt(req.Prompt);
+        if (sdk && prompt is null) throw new ApiException(400, "invalid_prompt", "a session on the API credit needs a prompt");
+        var model = sdk ? Validation.Model(req.Model) : null;
         var name = Validation.Name(req.Name) ?? req.Project!;
         lock (_gate)
         {
@@ -85,6 +100,7 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
             File.WriteAllText(SettingsPath(id), BuildSettings(hookCommandPrefix, id));
             var token = Tokens.Issue(id);
             var mcpConfig = Tokens.WriteConfig(id, McpBaseUrl(), token);
+            if (sdk) return StartSdk(req, id, tmuxName, projectDir, name, prompt!, model!, mcpConfig);
             var env = new Dictionary<string, string>
             {
                 ["CLAUDE_CONFIG_DIR"] = Path.Combine(config.AccountsRoot, req.Account!),
@@ -107,6 +123,31 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
         }
     }
 
+    /// <summary>The SDK engine: "node werkstatt-sdk.mjs &lt;job&gt;" in tmux instead of claude. The job file (mode 600) holds the prompt, the project folder, the model, the paths of the MCP config and the key file, the budget and the hook address; never the key itself.
+    /// The tmux arguments hold no secret either: the script reads the key from its file.</summary>
+    SessionInfo StartSdk(StartRequest req, Guid id, string tmuxName, string projectDir, string name, string prompt, string model, string mcpConfig)
+    {
+        var script = Path.Combine(config.SdkDir, SdkJob.ScriptName);
+        void Undo() { File.Delete(SettingsPath(id)); File.Delete(mcpConfig); File.Delete(SdkJobPath(id)); Tokens.Revoke(id); }
+        if (!File.Exists(script)) { Undo(); throw new ApiException(500, "start_failed", "the SDK engine script is not installed"); }
+        var job = SdkJob.Build(prompt, Path.GetFullPath(projectDir), config.ProjectsRoot, model, mcpConfig, PrepareSkills(), config.SdkBudgetUsd,
+            McpBaseUrl().TrimEnd('/') + "/hook/" + id.ToString("D"), config.AnthropicKeyFile!);
+        Directory.CreateDirectory(Path.GetDirectoryName(SdkJobPath(id))!);
+        File.WriteAllBytes(SdkJobPath(id), []);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(SdkJobPath(id), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.WriteAllText(SdkJobPath(id), job);
+        var env = new Dictionary<string, string> { ["RUNNER_STATE"] = config.StateDir };
+        var (code, output) = tmux.Run(Tmux.NewSessionArgs(tmuxName, projectDir, env, config.NodeBinary, [script, SdkJobPath(id)]));
+        if (code != 0)
+        {
+            Undo();
+            throw new ApiException(500, "start_failed", "tmux could not start the session: " + output.Trim());
+        }
+        var meta = new SessionMeta(id, req.Project!, req.Account!, name, tmuxName, clock.GetUtcNow(), false);
+        File.WriteAllText(MetaPath(id), JsonSerializer.Serialize(meta));
+        return Info(meta, tmux.Alive());
+    }
+
     public SessionInfo Stop(Guid id)
     {
         lock (_gate)
@@ -114,6 +155,7 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
             var meta = Find(id);
             tmux.Kill(meta.Tmux);
             Tokens.Revoke(id);
+            try { File.Delete(SdkJobPath(id)); } catch (IOException) { }
             meta = meta with { Stopped = true };
             File.WriteAllText(MetaPath(id), JsonSerializer.Serialize(meta));
             return Info(meta, tmux.Alive());
@@ -167,5 +209,38 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
         var text = events.LastOrDefault(e => e.Text.Length > 0)?.Text ?? "";
         if (text.Length > HookRecorder.MaxText) text = text[..HookRecorder.MaxText];
         return new SessionInfo(m.Id, m.Project, m.Account, m.Name, state, m.Started.ToString("O"), last?.Time, text);
+    }
+}
+
+/// <summary>The key file of the SDK engine (RUNNER_ANTHROPIC_KEY_FILE). Only its existence and mode are looked at here; the runner never reads, logs or passes on the key.</summary>
+public static class SdkKey
+{
+    public static bool Usable(string? path)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path) || OperatingSystem.IsWindows()) return false;
+            return File.GetUnixFileMode(path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite) && new FileInfo(path).Length > 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+}
+
+/// <summary>The job file of an SDK session. Pure: every value is checked here, nothing is built from text into a command.</summary>
+public static class SdkJob
+{
+    public const string ScriptName = "werkstatt-sdk.mjs";
+
+    public static string Build(string prompt, string cwd, string projectsRoot, string model, string mcpConfig, string? skillsDir, decimal budgetUsd, string hookUrl, string keyFile)
+    {
+        if (Validation.Prompt(prompt) is null) throw new ApiException(400, "invalid_prompt", "a session on the API credit needs a prompt");
+        if (!Validation.IsInside(cwd, projectsRoot) || cwd.Contains("..")) throw new ApiException(400, "invalid_project", "the project folder is outside the projects root");
+        if (!Uri.TryCreate(hookUrl, UriKind.Absolute, out var u) || u.Scheme != "http" || !System.Net.IPAddress.TryParse(u.Host, out var ip) || !System.Net.IPAddress.IsLoopback(ip))
+            throw new ApiException(500, "internal", "the hook address must be on this machine");
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["prompt"] = prompt, ["cwd"] = cwd, ["model"] = Validation.Model(model), ["mcpConfig"] = mcpConfig, ["skillsDir"] = skillsDir,
+            ["budgetUsd"] = Validation.Budget(budgetUsd), ["hookUrl"] = hookUrl, ["keyFile"] = keyFile,
+        }, new JsonSerializerOptions { WriteIndented = true });
     }
 }
