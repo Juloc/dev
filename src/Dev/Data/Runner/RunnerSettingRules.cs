@@ -30,27 +30,6 @@ public static class RunnerSettingRules
         return uri.GetLeftPart(UriPartial.Authority);
     }
 
-    /// <summary>Empty stays empty (no runner); anything else must pass <see cref="NormalizeUrl"/>.</summary>
-    public static string? NormalizeUrlSetting(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.String) return null;
-        var text = value.GetString()?.Trim();
-        if (string.IsNullOrEmpty(text)) return "\"\"";
-        return NormalizeUrl(text) is { } url ? JsonSerializer.Serialize(url) : null;
-    }
-
-    /// <summary>The sealed key: base64 of a sealed box (at least nonce and tag, at most 300 bytes), or empty for no key.</summary>
-    public static string? NormalizeKeySetting(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.String) return null;
-        var text = value.GetString()?.Trim() ?? "";
-        if (text.Length == 0) return "\"\"";
-        if (text.Length > 400) return null;
-        try { var bytes = Convert.FromBase64String(text); if (bytes.Length is < 28 or > 300) return null; }
-        catch (FormatException) { return null; }
-        return JsonSerializer.Serialize(text);
-    }
-
     /// <summary>The text in a stored value (the JSON text of the setting), or null.</summary>
     public static string? TextOf(IReadOnlyDictionary<string, string> stored, string key)
     {

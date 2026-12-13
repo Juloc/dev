@@ -53,26 +53,6 @@ public class RunnerSettingsTests
     }
 
     [Fact]
-    public void The_url_rule_lets_empty_mean_no_runner_and_refuses_non_text()
-    {
-        Assert.Equal("\"\"", RunnerSettingRules.NormalizeUrlSetting(J("\"  \"")));
-        Assert.Equal("\"http://192.0.2.10:8780\"", RunnerSettingRules.NormalizeUrlSetting(J("\"http://192.0.2.10:8780/\"")));
-        Assert.Null(RunnerSettingRules.NormalizeUrlSetting(J("5")));
-        Assert.Null(RunnerSettingRules.NormalizeUrlSetting(J("\"gopher://x\"")));
-    }
-
-    [Fact]
-    public void The_key_rule_takes_only_a_sealed_box_of_a_sane_size()
-    {
-        var sealedText = Convert.ToBase64String(new byte[60]);
-        Assert.Equal(JsonSerializer.Serialize(sealedText), RunnerSettingRules.NormalizeKeySetting(J(JsonSerializer.Serialize(sealedText))));
-        Assert.Null(RunnerSettingRules.NormalizeKeySetting(J("\"not base64 !!\"")));
-        Assert.Null(RunnerSettingRules.NormalizeKeySetting(J($"\"{Convert.ToBase64String(new byte[5])}\"")));
-        Assert.Null(RunnerSettingRules.NormalizeKeySetting(J("7")));
-        Assert.Equal("\"\"", RunnerSettingRules.NormalizeKeySetting(J("\"\"")));
-    }
-
-    [Fact]
     public void A_made_key_is_32_random_bytes_in_base64url_and_its_hash_is_sha256_hex()
     {
         var a = RunnerKeys.Make();

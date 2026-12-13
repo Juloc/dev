@@ -42,6 +42,7 @@ chats.session = Sitzung
 chats.facts = Sitzung
 chats.events = Ereignisse
 chats.events.empty = Noch keine Ereignisse.
+chats.events.more = Mehr anzeigen
 chats.ev.event = Ereignis
 chats.ev.tool = Werkzeug
 chats.ev.text = Text

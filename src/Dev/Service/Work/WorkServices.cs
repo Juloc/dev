@@ -39,14 +39,13 @@ public sealed class AnswerQuestion(RunnerLink link, IRunnerClient runner) : Serv
     }
 }
 
-/// <summary>The input of <see cref="GetShot"/>: the session, the run id from the work view and the png file name.</summary>
-public sealed record ShotInput(Guid Session, string RunId, string File);
-
 /// <summary>One picture of the tool screenshot, as png bytes (at most 5 MiB). Same permission as the work view; the run id and the file name are checked again by the client.</summary>
 [NoTool("a picture is for the owner's page; a tool never reads it (TOOL-04)")]
 public sealed class GetShot(RunnerLink link, IRunnerClient runner) : Service<ShotInput, byte[]>
 {
-    public override ServiceInfo Info => new(Op.Read, DevPermissions.Runner);
+    public override ServiceInfo Info => new(Op.Execute, DevPermissions.Runner);      // it only calls another server (SVC-01)
+
+    protected override Error? Validate(ShotInput input) => input.Check();
 
     protected override async ValueTask<Result<byte[]>> Run(Call<ShotInput> c)
     {

@@ -64,7 +64,7 @@ public sealed record JobStarted(string Id);
 [NoTool("an install changes the server; only the owner's button starts it, and the store is not for a tool (TOOL-04)")]
 public sealed class ListStoreApps(DockerAppLink link, IDockerAppClient client) : Service<None, StoreAppList>
 {
-    public override ServiceInfo Info => new(Op.Read, StorePermissions.Store);
+    public override ServiceInfo Info => new(Op.Execute, StorePermissions.Store);
 
     protected override async ValueTask<Result<StoreAppList>> Run(Call<None> c)
     {
@@ -118,7 +118,7 @@ public sealed class UninstallApp(DockerAppLink link, IDockerAppClient client) : 
 [NoTool("the job of an install is for the owner's page; a tool never reads it (TOOL-04)")]
 public sealed class GetInstallJob(DockerAppLink link, IDockerAppClient client) : Service<JobRef, InstallJob>
 {
-    public override ServiceInfo Info => new(Op.Read, StorePermissions.Store);
+    public override ServiceInfo Info => new(Op.Execute, StorePermissions.Store);
 
     protected override Error? Validate(JobRef input) => input.Check().Error;
 

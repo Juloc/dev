@@ -22,23 +22,45 @@ internal static class SessionParts
 
     public static EmptyState Off(Error problem) => new(Ic.Link, "chats.off.title", "err." + problem.Code, "/settings/runner", "chats.off.settings", Ic.Sliders);
 
+    /// <summary>Whether a session is live: only the three states the runner names. Anything else (stopped, a state this app does not know) is not live; the state tag and the Stop button both ask this one place.</summary>
+    public static bool IsLive(string? state) => state is "running" or "waiting" or "starting";
+
     /// <summary>A state of the runner as a tag: starting waits, running is fine, waiting means the agent waits for the owner, stopped is quiet.</summary>
     public static void StateCell(ref Html h, string state)
     {
         var tag = state switch { "running" => "ok", "waiting" => "warn", "starting" => "waiting", _ => "hidden" };
-        StateTag.Write(ref h, tag, "chats.state." + (state is "running" or "waiting" or "starting" ? state : "stopped"));
+        StateTag.Write(ref h, tag, "chats.state." + (IsLive(state) ? state : "stopped"));
     }
+
+    /// <summary>The newest events first, at most <see cref="ShortList"/> of them, or <see cref="LongList"/> when the person asked for all (the runner gives events oldest first).</summary>
+    public const int ShortList = 20, LongList = 100;
+
+    public static IReadOnlyList<RunnerEvent> Newest(IReadOnlyList<RunnerEvent> events, bool all) => [.. events.Reverse().Take(all ? LongList : ShortList)];
 
     public static string Short(string text, int max) => text.Length <= max ? text : text[..max].TrimEnd() + "…";
 }
 
 /// <summary>
-/// The sessions of the runner as an explorer table: name, project, account, state, last text, started; a click on a row opens the session. The sessions are in the runner, so the one service is an Execute service that reads the address and key on its own connection (PERF-02:
-/// the page declares a budget and says why). Without settings or with the runner off the page shows the empty state with the reason and a link to the settings (the walkthrough runs without a runner).
+/// The sessions of the runner as an explorer table: name, project, account, state, last text, started; a click on a row opens the session. The page is only the frame (title, the button) and holds the room of the list, a <see cref="Deferred"/> of fixed height;
+/// the runner is asked by <see cref="ChatsListPart"/> after the page has been sent (PERF-01, SHELL-02), so a slow runner never holds the page. Without script the room holds a link to the part (PAGE-01).
 /// </summary>
 [Page("/chats", DevPermissions.Runner)]
+public sealed class ChatsPage : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override void Define(PageBody page)
+    {
+        page.Title("chats.title").Sub("chats.sub");
+        page.Add(new Deferred("/chats/list", 480, 480) { Uses = ["c/Table.js"] });
+        page.Add(new ActionBar(null, null, new LinkButton("/chats/new", "chats.new", ButtonKind.Primary) { IconName = Ic.Plus }) { Pill = true, InHeadWide = true });
+    }
+}
+
+/// <summary>The list of the sessions, after the page. One Execute service ListSessions reads the settings on its own connection (PERF-02: a declared budget). Without settings or with the runner off it shows the empty state with the reason and a link to the settings.</summary>
+[Part("/chats/list", DevPermissions.Runner)]
 [Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute service ListSessions reads the settings on its own connection; the number of calls is one
-public sealed class ChatsPage(ListSessions list) : Page
+public sealed class ChatsListPart(ListSessions list) : Part
 {
     private IReadOnlyList<RunnerSession> _sessions = [];
     private Error? _problem;
@@ -61,24 +83,23 @@ public sealed class ChatsPage(ListSessions list) : Page
         c.Fail(result.Error!);
     }
 
-    public override void Define(PageBody page)
+    public override IComponent Define()
     {
-        page.Title("chats.title").Sub("chats.sub");
-        if (_problem is not null) { page.Add(new Card(null, SessionParts.Off(_problem)) { Flush = true }); return; }
-        page.Add(new Table<RunnerSession>(_sessions, Columns, "chats.empty")
+        if (_problem is not null) return new Card(null, SessionParts.Off(_problem)) { Flush = true };
+        return new Table<RunnerSession>(_sessions, Columns, "chats.empty")
         {
             LabelKey = "chats.title",
             Explorer = true,
             Key = "sessions",
             Empty = new EmptyState(Ic.Bot, "chats.empty", "chats.empty.text", "/chats/new", "chats.new"),
-        });
-        page.Add(new ActionBar(null, null, new LinkButton("/chats/new", "chats.new", ButtonKind.Primary) { IconName = Ic.Plus }) { Pill = true, InHeadWide = true });
+        };
     }
 }
 
 /// <summary>
 /// "New session": the project and the account as selects from the runner, the first prompt and a name. A wrong input shows the form again with every wrong field named (FORM-02); a good one starts the session and leads to its page. The button of the form is the
-/// confirmation (the owner's rule). The two selects come from the runner (one Execute service, two calls to it, PERF-02: a declared budget).
+/// confirmation (the owner's rule). The two selects come from the runner (one Execute service, two calls to it, PERF-02: a declared budget). This page keeps its runner call inline and is no <see cref="Deferred"/>: the answer of a refused post shows this same
+/// form again with what was typed (<see cref="PageResult.Again"/>), and a part fetched afterwards would be a new request that has neither the typed values nor the problem.
 /// </summary>
 [Page("/chats/new", DevPermissions.Runner, MaxBody = 16384)]
 [Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute services read the settings on their own connection
@@ -98,8 +119,11 @@ public sealed class NewSessionPage(ReadRunnerChoices choices, StartSession start
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(start, new NewSession(form.Get("project"), form.Get("account"), form.Get("prompt"), form.Get("name")));
-        return result.Ok ? PageResult.Redirect("/chats/" + result.Value.Id.ToString("D"), "chats.hint.started") : PageResult.From(result.Error!);
+        return result.Ok ? PageResult.Redirect("/chats/" + result.Value.Id.ToString("D"), "chats.hint.started") : Refused(result.Error!);
     }
+
+    /// <summary>A refusal with wrong fields shows the form again with them named; one without fields (the runner is off, an unknown project) shows the form again with the problem at its top, so the typed prompt stays (FORM-02).</summary>
+    private static PageResult Refused(Error error) => error.Fields is { Count: > 0 } ? PageResult.From(error) : PageResult.Again(error);
 
     private static Choice[] Of(IReadOnlyList<string> names) => [.. names.Select(n => new Choice(n, "", Text: n))];
 
@@ -120,31 +144,19 @@ public sealed class NewSessionPage(ReadRunnerChoices choices, StartSession start
 }
 
 /// <summary>
-/// One session: its facts, a Stop button (its own button is the confirmation, the owner's rule) and the newest events, the newest last (event, tool, short text, time). The service asks the runner for the session and its events (Execute, a declared budget).
+/// One session: the page is the frame (title, back link) and the room of the session, a <see cref="Deferred"/> of fixed height; <see cref="SessionPart"/> asks the runner after the page has been sent. The Stop button posts here (its own button is the confirmation, the owner's rule).
 /// </summary>
 [Page("/chats/{id:guid}", DevPermissions.Runner, MaxBody = 4096)]
-[Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute service ReadSessionEvents reads the settings on its own connection
-public sealed class SessionPage(ReadSessionEvents read, StopSession stop) : Page
+public sealed class SessionPage(StopSession stop) : Page
 {
-    private SessionView? _view;
-    private Error? _problem;
     private Guid _id;
+    private bool _all;
 
-    private static readonly Column<RunnerEvent>[] Columns =
-    [
-        new("chats.ev.event", static (ref Html h, RunnerEvent e) => h.Text(e.Event)),
-        new("chats.ev.tool", static (ref Html h, RunnerEvent e) => h.Text(e.Tool ?? "")) { From = ColumnFrom.M },
-        new("chats.ev.text", static (ref Html h, RunnerEvent e) => h.Text(SessionParts.Short(e.Text, 300))) { Wrap = true },
-        new("chats.ev.time", static (ref Html h, RunnerEvent e) => { if (e.Time is { } at) h.Moment(at); }) { From = ColumnFrom.M, PhoneHide = true },
-    ];
-
-    public override async ValueTask Load(PageContext c)
+    public override ValueTask Load(PageContext c)
     {
         _id = c.RouteGuid("id") ?? Guid.Empty;
-        var result = await c.Run(read, _id);
-        if (result.Ok) { _view = result.Value; return; }
-        if (SessionParts.IsRunnerProblem(result.Error!)) { _problem = result.Error; return; }
-        c.Fail(result.Error!);
+        _all = c.Query("all") == "1";
+        return ValueTask.CompletedTask;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -157,7 +169,41 @@ public sealed class SessionPage(ReadSessionEvents read, StopSession stop) : Page
     public override void Define(PageBody page)
     {
         page.Title("chats.session").Back("/chats").Layout("stack");
-        if (_view is null) { page.Add(new Card(null, SessionParts.Off(_problem ?? RunnerLink.NotSet())) { Flush = true }); return; }
+        page.Add(new Deferred("/chats/" + _id.ToString("D") + "/live" + (_all ? "?all=1" : ""), 960, 960) { Uses = ["c/Table.js"] });
+    }
+}
+
+/// <summary>The facts of one session, the Stop button and its newest events (newest first, 20, with "show more" for up to 100), after the page. The service asks the runner for the session and its events (Execute, a declared budget).</summary>
+[Part("/chats/{id:guid}/live", DevPermissions.Runner)]
+[Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute service ReadSessionEvents reads the settings on its own connection
+public sealed class SessionPart(ReadSessionEvents read) : Part
+{
+    private SessionView? _view;
+    private Error? _problem;
+    private Guid _id;
+    private bool _all;
+
+    private static readonly Column<RunnerEvent>[] Columns =
+    [
+        new("chats.ev.event", static (ref Html h, RunnerEvent e) => h.Text(e.Event)),
+        new("chats.ev.tool", static (ref Html h, RunnerEvent e) => h.Text(e.Tool ?? "")) { From = ColumnFrom.M },
+        new("chats.ev.text", static (ref Html h, RunnerEvent e) => h.Text(SessionParts.Short(e.Text, 300))) { Wrap = true },
+        new("chats.ev.time", static (ref Html h, RunnerEvent e) => { if (e.Time is { } at) h.Moment(at); }) { From = ColumnFrom.M, PhoneHide = true },
+    ];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _id = c.RouteGuid("id") ?? Guid.Empty;
+        _all = c.Query("all") == "1";
+        var result = await c.Run(read, _id);
+        if (result.Ok) { _view = result.Value; return; }
+        if (SessionParts.IsRunnerProblem(result.Error!)) { _problem = result.Error; return; }
+        c.Fail(result.Error!);
+    }
+
+    public override IComponent Define()
+    {
+        if (_view is null) return new Card(null, SessionParts.Off(_problem ?? RunnerLink.NotSet())) { Flush = true };
         var s = _view.Session;
         var facts = new List<(string, IComponent)>
         {
@@ -167,10 +213,13 @@ public sealed class SessionPage(ReadSessionEvents read, StopSession stop) : Page
             ("chats.col.state", new Own((ref Html h) => SessionParts.StateCell(ref h, s.State))),
         };
         if (s.Started is { } at) facts.Add(("chats.col.started", new Own((ref Html h) => h.Moment(at))));
-        var parts = new List<IComponent> { new ProblemNotice(Form.Problem), new Facts([.. facts]) };
-        if (s.State != "stopped")
+        var parts = new List<IComponent> { new Facts([.. facts]) };
+        if (SessionParts.IsLive(s.State))
             parts.Add(new Form("/chats/" + _id.ToString("D"), new El(Tag.Div, new Button("chats.stop", ButtonKind.Danger) { IconName = Ic.X }).Class("form-actions")));
-        page.Add(new Card("chats.facts", [.. parts]));
-        page.Add(new Card("chats.events", new Table<RunnerEvent>(_view.Events, Columns, "chats.events.empty") { LabelKey = "chats.events" }) { Flush = true });
+        var shown = SessionParts.Newest(_view.Events, _all);
+        var events = new List<IComponent> { new Table<RunnerEvent>(shown, Columns, "chats.events.empty") { LabelKey = "chats.events" } };
+        if (!_all && _view.Events.Count > SessionParts.ShortList)
+            events.Add(new El(Tag.Div, new LinkButton("/chats/" + _id.ToString("D") + "?all=1", "chats.events.more", ButtonKind.Quiet)).Class("form-actions"));
+        return new El(Tag.Div, new Card("chats.facts", [.. parts]), new Card("chats.events", [.. events]) { Flush = true });
     }
 }

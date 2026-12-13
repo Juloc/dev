@@ -9,7 +9,7 @@ namespace Dev.Work;
 
 /// <summary>
 /// The owner's answer to an install or update request the agent made (tools install_request and update_request). Confirm: the request is read from the runner (its kind and app are never taken from the caller), the store service
-/// same step as <see cref="InstallApp"/> or <see cref="UpdateApp"/> (the <see cref="StoreInstaller"/>) starts, and only when that gave a job is the request marked confirmed. The permission is the store's, as for those services.
+/// same step as <see cref="InstallApp"/> or <see cref="UpdateApp"/> (the <see cref="StoreInstaller"/>) starts, and only when that gave a job is the request marked confirmed. The permission is the store's, as for those services (one service names one permission; docs/DECISIONS.md 26 says why `dev.runner` is not required too).
 /// Decline: the request is only marked declined; the store is not asked. The page's button is the confirmation of the owner (nothing installs by the agent's word alone).
 /// </summary>
 [NoTool("an install changes the server; only the owner's button settles a request (TOOL-04)")]
