@@ -11,6 +11,15 @@ public sealed record RunnerSession(Guid Id, string Project, string Account, stri
 
 public sealed record RunnerEvent(int N, DateTimeOffset? Time, string Event, string? Tool, string Text);
 
+/// <summary>One step of the agent's plan; State is waiting, running, check, done or red.</summary>
+public sealed record RunnerStep(string Id, string Title, string State, string Note);
+
+/// <summary>A question of the agent that waits for the owner.</summary>
+public sealed record RunnerQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, DateTimeOffset? Asked);
+
+/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time) and the open questions.</summary>
+public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions);
+
 public sealed record StartSessionInput(string Project, string Account, string Prompt, string Name);
 
 /// <summary>The stable codes of a failed call to the runner (CODE-04, texts <c>err.&lt;code&gt;</c>).</summary>

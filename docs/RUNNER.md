@@ -65,3 +65,7 @@ State: Notification or Stop gives `waiting`; PreToolUse, PostToolUse or UserProm
 Tested with a fake engine in real tmux. Not checked against the real `claude`: the `--` before the prompt, `--remote-control` together with `--settings`, `--mcp-config` with an HTTP server and a Bearer header, skills from `--add-dir`, the permission entry `mcp__werkstatt`, and `MCP_TOOL_TIMEOUT` for a long `ask`.
 
 The Stop hook input has no text of the answer (checked in Claude Code 2.1.346), only `transcript_path`; the runner reads the last assistant text from the end of that file (at most 256 KiB, anything unexpected gives an empty text). The transcript's shape is not documented, so this may need a change after a Claude Code update; the page then shows an empty last text, nothing breaks.
+
+## The page side of the work (step 3a)
+
+`IRunnerClient.WorkAsync` and `AnswerAsync` call the two work endpoints. The services `GetWork` (session id gives plan, live line, open questions) and `AnswerQuestion` (`AnswerInput`: session, question id, choice or text) live in `Service/Work/` and need the permission `dev.runner`, the same as starting a session. A question that is no longer open gives the error `runner_question_gone`. No page uses them yet.

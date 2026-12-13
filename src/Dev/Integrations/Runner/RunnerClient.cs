@@ -17,6 +17,9 @@ public interface IRunnerClient
     Task<RunnerReply<RunnerSession>> StartAsync(RunnerAccess access, StartSessionInput input, CancellationToken ct);
     Task<RunnerReply<RunnerSession>> StopAsync(RunnerAccess access, Guid id, CancellationToken ct);
     Task<RunnerReply<IReadOnlyList<RunnerEvent>>> EventsAsync(RunnerAccess access, Guid id, int after, CancellationToken ct);
+    Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct);
+    /// <summary>Answers one open question with a choice or a free text (the runner checks both again).</summary>
+    Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct);
 }
 
 /// <summary>
@@ -91,6 +94,26 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
                 list.Add(new RunnerEvent((int)n, Date(e["time"]), Text(e["event"]) ?? "", Text(e["tool"]), Text(e["text"]) ?? ""));
             }
         return RunnerReply<IReadOnlyList<RunnerEvent>>.Of(list);
+    }
+
+    public async Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct)
+    {
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, $"/v1/sessions/{id:D}/work", null, ct);
+        if (fail is not null) return fail.To<RunnerWork>();
+        if (node?["plan"] is not JsonArray plan || node["questions"] is not JsonArray questions) return RunnerReply<RunnerWork>.Fail(RunnerCodes.BadAnswer);
+        var steps = plan.Select(p => p is not null && Text(p["id"]) is { } sid ? new RunnerStep(sid, Text(p["title"]) ?? "", Text(p["state"]) ?? "waiting", Text(p["note"]) ?? "") : null).OfType<RunnerStep>().ToList();
+        var open = questions.Select(q => q is not null && Text(q["id"]) is { } qid
+            ? new RunnerQuestion(qid, Text(q["text"]) ?? "", q["choices"] is JsonArray c ? [.. c.Select(Text).OfType<string>()] : [], Text(q["recommended"]), Text(q["mode"]) ?? "plain", Date(q["asked"]))
+            : null).OfType<RunnerQuestion>().ToList();
+        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open));
+    }
+
+    public async Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct)
+    {
+        var body = new JsonObject { ["questionId"] = questionId, ["choice"] = choice, ["text"] = text };
+        var (fail, node) = await SendAsync(access, HttpMethod.Post, $"/v1/sessions/{id:D}/answers", body.ToJsonString(), ct);
+        if (fail is not null) return fail.To<bool>();
+        return node?["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b ? RunnerReply<bool>.Of(true) : RunnerReply<bool>.Fail(RunnerCodes.BadAnswer);
     }
 
     /// <summary>Why a call failed, before it is typed for the caller.</summary>
