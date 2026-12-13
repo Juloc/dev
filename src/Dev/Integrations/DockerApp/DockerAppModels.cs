@@ -8,7 +8,7 @@ public sealed record DockerAppAccess(string BaseUrl, string Key)
 }
 
 /// <summary>One app of the store's catalog as the docker app lists it; <see cref="Blocked"/> is a fixed code or null.</summary>
-public sealed record StoreApp(string Id, string Label, string Version, bool Installed, string? Blocked);
+public sealed record StoreApp(string Id, string Label, string Version, bool Installed, string? Blocked, bool System = false);
 
 public sealed record JobStep(string Key, string State, string? Detail);
 
@@ -22,7 +22,9 @@ public static class DockerAppCodes
 {
     public const string NotConnected = "dockerapp_not_connected", Offline = "dockerapp_offline", Denied = "dockerapp_denied", Refused = "dockerapp_refused",
         BadAnswer = "dockerapp_bad_answer", TooLarge = "dockerapp_too_large", BadInput = "dockerapp_bad_input",
-        NotFound = "dockerapp_not_found", Exists = "dockerapp_exists", NotInstalled = "dockerapp_not_installed", Protected = "dockerapp_protected", SystemApp = "dockerapp_system_app";
+        NotFound = "dockerapp_not_found", Exists = "dockerapp_exists", NotInstalled = "dockerapp_not_installed", Protected = "dockerapp_protected", SystemApp = "dockerapp_system_app",
+        NoVersion = "dockerapp_no_version", Invalid = "dockerapp_invalid", InvalidLink = "dockerapp_invalid_link", NoBackupDir = "dockerapp_no_backup_dir",
+        InstallBusy = "dockerapp_install_busy", DbNotConfigured = "dockerapp_db_not_configured", CatalogUnavailable = "dockerapp_catalog_unavailable";
 }
 
 /// <summary>An answer of the docker app or why there is none. <see cref="Detail"/> is the door's own short refusal code (kept for the log only, never shown).</summary>

@@ -249,4 +249,73 @@ public class DockerAppClientTests
         foreach (var t in new[] { typeof(ListStoreApps), typeof(InstallApp), typeof(UpdateApp), typeof(UninstallApp), typeof(GetInstallJob), typeof(SettleInstallRequest) })
             Assert.NotNull(Attribute.GetCustomAttribute(t, typeof(Base.Service.NoToolAttribute)));
     }
+
+    [Theory]
+    [InlineData("""{"error":"system_app","message":"m"}""", DockerAppCodes.SystemApp)]
+    [InlineData("""{"error":{"code":"system_app"}}""", DockerAppCodes.SystemApp)]
+    [InlineData("""{"error":"exists"}""", DockerAppCodes.Exists)]
+    [InlineData("""{"error":"no_version"}""", DockerAppCodes.NoVersion)]
+    [InlineData("""{"error":"invalid"}""", DockerAppCodes.Invalid)]
+    [InlineData("""{"error":"invalid_link"}""", DockerAppCodes.InvalidLink)]
+    [InlineData("""{"error":"no_backup_dir"}""", DockerAppCodes.NoBackupDir)]
+    [InlineData("""{"error":"install_busy"}""", DockerAppCodes.InstallBusy)]
+    [InlineData("""{"error":"db_not_configured"}""", DockerAppCodes.DbNotConfigured)]
+    [InlineData("""{"error":{"code":"catalog_unavailable"}}""", DockerAppCodes.CatalogUnavailable)]
+    [InlineData("""{"error":"something_new"}""", DockerAppCodes.Refused)]
+    [InlineData("""[1]""", DockerAppCodes.Refused)]
+    public async Task Base_flat_refusal_shape_and_the_nested_one_map_to_their_own_code(string body, string code)
+    {
+        var (client, _) = Make(_ => Task.FromResult(Json(body, HttpStatusCode.Conflict)));
+        var reply = await client.StartInstallAsync(Access, "todo", null, false, default);
+        Assert.Equal(code, reply.Code);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[1,2]")]
+    [InlineData("\"x\"")]
+    [InlineData("7")]
+    [InlineData("")]
+    public async Task A_body_that_is_not_a_json_object_is_a_bad_answer_and_nothing_is_thrown(string body)
+    {
+        var (client, _) = Make(_ => Task.FromResult(Json(body)));
+        Assert.Equal(DockerAppCodes.BadAnswer, (await client.AppsAsync(Access, default)).Code);
+        Assert.Equal(DockerAppCodes.BadAnswer, (await client.StartInstallAsync(Access, "todo", null, false, default)).Code);
+        Assert.Equal(DockerAppCodes.BadAnswer, (await client.JobAsync(Access, "j1", default)).Code);
+    }
+
+    [Fact]
+    public async Task Entries_that_are_not_objects_are_skipped_and_the_system_flag_is_kept()
+    {
+        var (client, _) = Make(_ => Task.FromResult(Json("""{"apps":[1,"x",[],{"id":"julos","label":"JulOS","version":"1","installed":true,"system":true},{"id":"todo","system":"yes"}]}""")));
+        var apps = (await client.AppsAsync(Access, default)).Value!;
+        Assert.Equal(["julos", "todo"], apps.Select(a => a.Id));
+        Assert.True(apps[0].System);
+        Assert.False(apps[1].System);
+    }
+
+    [Theory]
+    [InlineData("https://todo.example.com", "https://todo.example.com")]
+    [InlineData("http://127.0.0.1:8080", "http://127.0.0.1:8080")]
+    [InlineData("http://localhost:8080", "http://localhost:8080")]
+    [InlineData("http://todo.example.com", null)]
+    [InlineData("javascript:alert(1)", null)]
+    [InlineData("https://user:pw@todo.example.com", null)]
+    [InlineData("https://todo.example.com/path", null)]
+    [InlineData("todo.example.com", null)]
+    [InlineData("//todo.example.com", null)]
+    [InlineData("", null)]
+    public void A_job_address_is_kept_only_as_an_https_origin_or_loopback_http(string address, string? expected) => Assert.Equal(expected, DockerAppClient.AddressOf(address));
+
+    [Fact]
+    public async Task A_bad_job_address_is_dropped_and_a_good_one_kept()
+    {
+        var json = (string address) => """{"id":"j1","kind":"install","app":"todo","steps":[],"outcome":"ok","address":"__A__"}""".Replace("__A__", address);
+        var (bad, _) = Make(_ => Task.FromResult(Json(json("javascript:alert(1)"))));
+        var job = (await bad.JobAsync(Access, "j1", default)).Value!;
+        Assert.Null(job.Address);
+        Assert.Equal("ok", job.Outcome);
+        var (good, _) = Make(_ => Task.FromResult(Json(json("https://todo.example.com"))));
+        Assert.Equal("https://todo.example.com", (await good.JobAsync(Access, "j1", default)).Value!.Address);
+    }
 }

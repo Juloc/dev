@@ -147,4 +147,14 @@ public class RunnerSettingsTests
         Assert.Equal(RunnerCodes.Refused, refused.Code);
         Assert.Contains("too_many_sessions", refused.Message);
     }
+
+    [Theory]
+    [InlineData("http://192.0.2.10:8780", "http://192.0.2.10:8780", true)]
+    [InlineData("http://192.0.2.10:8780", "http://192.0.2.10:8781", false)]
+    [InlineData("http://192.0.2.10:8780", "https://192.0.2.10:8780", false)]
+    [InlineData("http://192.0.2.10:8780", "http://192.0.2.11:8780", false)]
+    [InlineData("http://runner.example.com", "http://RUNNER.example.com", true)]
+    [InlineData("http://192.0.2.10:8780", "", false)]
+    [InlineData(null, "http://192.0.2.10:8780", false)]
+    public void The_stored_key_stays_only_for_the_same_origin(string? oldUrl, string newUrl, bool stays) => Assert.Equal(stays, RunnerLink.KeepsKey(oldUrl, newUrl));
 }

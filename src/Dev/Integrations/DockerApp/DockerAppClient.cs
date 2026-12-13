@@ -1,6 +1,3 @@
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -22,9 +19,10 @@ public interface IDockerAppClient
 public sealed partial class DockerAppClient(IHttpClientFactory factory) : IDockerAppClient
 {
     public const string ClientName = "dockerapp";
-    public const int MaxAnswerBytes = 256 * 1024;
-    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
-    public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(8);
+    public const int MaxAnswerBytes = OutboundHttp.MaxAnswerBytes;
+    public static readonly TimeSpan Timeout = OutboundHttp.Timeout;
+    public static readonly TimeSpan TotalTimeout = OutboundHttp.TotalTimeout;
+    private static readonly OutboundCodes Codes = new(DockerAppCodes.NotConnected, DockerAppCodes.Offline, DockerAppCodes.TooLarge, DockerAppCodes.BadAnswer);
     private const string Door = "/api/install/v1";
 
     [GeneratedRegex("^[a-z0-9-]{1,40}$")] private static partial Regex AppIdRule();
@@ -40,11 +38,11 @@ public sealed partial class DockerAppClient(IHttpClientFactory factory) : IDocke
     {
         var (fail, node) = await SendAsync(access, HttpMethod.Get, "/apps", null, ct);
         if (fail is not null) return fail.To<IReadOnlyList<StoreApp>>();
-        if (node?["apps"] is not JsonArray array) return DockerAppReply<IReadOnlyList<StoreApp>>.Fail(DockerAppCodes.BadAnswer);
+        if (node.Field("apps") is not JsonArray array) return DockerAppReply<IReadOnlyList<StoreApp>>.Fail(DockerAppCodes.BadAnswer);
         var list = new List<StoreApp>();
         foreach (var a in array)
-            if (a is not null && Text(a["id"]) is { } id && AppIdOk(id))
-                list.Add(new StoreApp(id, Text(a["label"]) ?? id, Text(a["version"]) ?? "", Flag(a["installed"]), Text(a["blocked"]) is { } b && CodeText().IsMatch(b) ? b : null));
+            if (a.Field("id").Str() is { } id && AppIdOk(id))
+                list.Add(new StoreApp(id, a.Field("label").Str() ?? id, a.Field("version").Str() ?? "", a.Field("installed").Flag(), a.Field("blocked").Str() is { } b && CodeText().IsMatch(b) ? b : null, a.Field("system").Flag()));
         return DockerAppReply<IReadOnlyList<StoreApp>>.Of(list);
     }
 
@@ -66,7 +64,7 @@ public sealed partial class DockerAppClient(IHttpClientFactory factory) : IDocke
     {
         var (fail, node) = await SendAsync(access, HttpMethod.Post, path, body.ToJsonString(), ct);
         if (fail is not null) return fail.To<string>();
-        return Text(node?["id"]) is { } id && JobIdOk(id) ? DockerAppReply<string>.Of(id) : DockerAppReply<string>.Fail(DockerAppCodes.BadAnswer);
+        return node.Field("id").Str() is { } id && JobIdOk(id) ? DockerAppReply<string>.Of(id) : DockerAppReply<string>.Fail(DockerAppCodes.BadAnswer);
     }
 
     public async Task<DockerAppReply<InstallJob>> JobAsync(DockerAppAccess access, string id, CancellationToken ct)
@@ -74,16 +72,25 @@ public sealed partial class DockerAppClient(IHttpClientFactory factory) : IDocke
         if (!JobIdOk(id)) return DockerAppReply<InstallJob>.Fail(DockerAppCodes.BadInput);
         var (fail, node) = await SendAsync(access, HttpMethod.Get, "/installs/" + id, null, ct);
         if (fail is not null) return fail.To<InstallJob>();
-        if (node is null || Text(node["id"]) is not { } jid || !JobIdOk(jid) || node["steps"] is not JsonArray steps) return DockerAppReply<InstallJob>.Fail(DockerAppCodes.BadAnswer);
-        var list = steps.Select(s => s is not null && Text(s["key"]) is { } k ? new JobStep(k, Text(s["state"]) ?? "", Text(s["detail"])) : null).OfType<JobStep>().ToList();
+        if (node is null || node.Field("id").Str() is not { } jid || !JobIdOk(jid) || node.Field("steps") is not JsonArray steps) return DockerAppReply<InstallJob>.Fail(DockerAppCodes.BadAnswer);
+        var list = steps.Select(x => x.Field("key").Str() is { } k ? new JobStep(k, x.Field("state").Str() ?? "", x.Field("detail").Str()) : null).OfType<JobStep>().ToList();
         JobQuestion? question = null;
-        if (node["question"] is JsonObject q)
+        if (node.Field("question") is JsonObject q)
         {
-            var href = SameOrigin(access.BaseUrl, Text(q["answerHref"]) ?? Text(node["answerHref"]));
-            if (href is null || Text(q["key"]) is not { } qk) return DockerAppReply<InstallJob>.Fail(DockerAppCodes.BadAnswer);     // an address on another origin is refused, never passed on
+            var href = SameOrigin(access.BaseUrl, q.Field("answerHref").Str() ?? node.Field("answerHref").Str());
+            if (href is null || q.Field("key").Str() is not { } qk) return DockerAppReply<InstallJob>.Fail(DockerAppCodes.BadAnswer);     // an address on another origin is refused, never passed on
             question = new JobQuestion(qk, href);
         }
-        return DockerAppReply<InstallJob>.Of(new InstallJob(jid, Text(node["kind"]) ?? "", Text(node["app"]) ?? "", list, Text(node["outcome"]), Text(node["address"]), question));
+        return DockerAppReply<InstallJob>.Of(new InstallJob(jid, node.Field("kind").Str() ?? "", node.Field("app").Str() ?? "", list, node.Field("outcome").Str(), AddressOf(node.Field("address").Str()), question));
+    }
+
+    /// <summary>The address of an installed app, kept only as an https origin or a plain http one on this machine (loopback); anything else is dropped (it is shown and linked to).</summary>
+    public static string? AddressOf(string? address)
+    {
+        if (string.IsNullOrEmpty(address) || address.Length > 512 || address.Any(c => c <= ' ' || c > '~' || c == '\\')) return null;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.UserInfo.Length != 0 || u.PathAndQuery != "/" || !string.IsNullOrEmpty(u.Fragment) || address.EndsWith('#')) return null;
+        var ok = u.Scheme == Uri.UriSchemeHttps || (u.Scheme == Uri.UriSchemeHttp && u.IsLoopback);
+        return ok ? u.GetLeftPart(UriPartial.Authority) : null;
     }
 
     /// <summary>The address as an absolute URL on the origin of <paramref name="baseUrl"/>: a path of the door (starting with one slash) is put onto it, an absolute address must have exactly that origin. Anything else gives null.</summary>
@@ -96,73 +103,38 @@ public sealed partial class DockerAppClient(IHttpClientFactory factory) : IDocke
         return Uri.TryCreate(href, UriKind.Absolute, out var u) && u.UserInfo.Length == 0 && string.Equals(u.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase) && u.Scheme == b.Scheme ? u.ToString() : null;
     }
 
-    private static bool Flag(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    private Task<(Failure? Fail, JsonObject? Body)> SendAsync(DockerAppAccess access, HttpMethod method, string path, string? json, CancellationToken ct) =>
+        OutboundHttp.JsonAsync(factory, ClientName, Codes, access.BaseUrl, access.Key, method, Door + path, json, Map, ct);
 
-    internal sealed record Failed(string Code, string? Detail)
+    /// <summary>What a status and a refusal code of the door mean here. The door's message is never passed on; its code is kept in the detail for the log only. Base's flat shape <c>{"error":"code"}</c> and the nested one are both read.</summary>
+    internal static Failure Map(int status, JsonNode? body)
     {
-        public DockerAppReply<T> To<T>() => DockerAppReply<T>.Fail(Code, Detail);
-    }
-
-    private async Task<(Failed? Fail, JsonNode? Body)> SendAsync(DockerAppAccess access, HttpMethod method, string path, string? json, CancellationToken ct)
-    {
-        if (!Uri.TryCreate(access.BaseUrl.TrimEnd('/') + Door + path, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !HeaderValueOk(access.Key))
-            return (new Failed(DockerAppCodes.NotConnected, null), null);
-        using var request = new HttpRequestMessage(method, uri);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Key);
-        if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Timeout);
-        try
-        {
-            using var response = await factory.CreateClient(ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
-            var text = await ReadBoundedAsync(response.Content, MaxAnswerBytes, limit.Token);
-            if (text is null) return (new Failed(DockerAppCodes.TooLarge, null), null);
-            JsonNode? node = null;
-            if (text.Length > 0)
-            {
-                try { node = JsonNode.Parse(text); }
-                catch (JsonException) { return (new Failed(DockerAppCodes.BadAnswer, null), null); }
-            }
-            return response.IsSuccessStatusCode ? (null, node) : (Map((int)response.StatusCode, node), null);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (new Failed(DockerAppCodes.Offline, "timeout"), null); }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException) { return (new Failed(DockerAppCodes.Offline, "unreachable"), null); }
-    }
-
-    internal static async Task<string?> ReadBoundedAsync(HttpContent content, int max, CancellationToken ct)
-    {
-        if (content.Headers.ContentLength is > 0 and var declared && declared > max) return null;
-        await using var stream = await content.ReadAsStreamAsync(ct);
-        using var memory = new MemoryStream();
-        var buffer = new byte[8192];
-        int n;
-        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
-        {
-            if (memory.Length + n > max) return null;
-            memory.Write(buffer, 0, n);
-        }
-        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
-    }
-
-    /// <summary>What a status and a refusal code of the door mean here. The door's message is never passed on; its code is kept in the detail for the log only.</summary>
-    internal static Failed Map(int status, JsonNode? body)
-    {
-        var code = Text(body?["error"]?["code"]) ?? Text(body?["code"]) ?? Text(body?["error"]);
-        var detail = code is not null && CodeText().IsMatch(code) ? code : null;
-        if (status is 401 or 403) return new Failed(DockerAppCodes.Denied, detail);
-        if (status >= 500) return new Failed(DockerAppCodes.Offline, detail);
+        var detail = OutboundHttp.ErrorCode(body);
+        if (status is 401 or 403) return new Failure(DockerAppCodes.Denied, detail);
+        if (status >= 500) return new Failure(DockerAppCodes.Offline, detail);
         return detail switch
         {
-            "not_found" => new Failed(DockerAppCodes.NotFound, detail),
-            "exists" => new Failed(DockerAppCodes.Exists, detail),
-            "not_installed" => new Failed(DockerAppCodes.NotInstalled, detail),
-            "protected" => new Failed(DockerAppCodes.Protected, detail),
-            "system_app" => new Failed(DockerAppCodes.SystemApp, detail),
-            _ => new Failed(DockerAppCodes.Refused, detail),
+            "not_found" => new Failure(DockerAppCodes.NotFound, detail),
+            "exists" => new Failure(DockerAppCodes.Exists, detail),
+            "not_installed" => new Failure(DockerAppCodes.NotInstalled, detail),
+            "protected" => new Failure(DockerAppCodes.Protected, detail),
+            "system_app" => new Failure(DockerAppCodes.SystemApp, detail),
+            "no_version" => new Failure(DockerAppCodes.NoVersion, detail),
+            "invalid" => new Failure(DockerAppCodes.Invalid, detail),
+            "invalid_link" => new Failure(DockerAppCodes.InvalidLink, detail),
+            "no_backup_dir" => new Failure(DockerAppCodes.NoBackupDir, detail),
+            "install_busy" => new Failure(DockerAppCodes.InstallBusy, detail),
+            "db_not_configured" => new Failure(DockerAppCodes.DbNotConfigured, detail),
+            "catalog_unavailable" => new Failure(DockerAppCodes.CatalogUnavailable, detail),
+            _ => new Failure(DockerAppCodes.Refused, detail),
         };
     }
 
-    internal static bool HeaderValueOk(string value) => value.Length is > 0 and <= 512 && value.All(c => c is >= ' ' and <= '~');
+    internal static bool HeaderValueOk(string value) => OutboundHttp.HeaderValueOk(value);
+}
 
-    private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+/// <summary>Types a shared failure as a reply of the docker app client.</summary>
+internal static class DockerAppFailureExtensions
+{
+    public static DockerAppReply<T> To<T>(this Failure f) => DockerAppReply<T>.Fail(f.Code, f.Detail);
 }

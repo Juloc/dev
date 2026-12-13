@@ -27,6 +27,8 @@ public class RunnerClientTests
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
@@ -116,12 +118,14 @@ public class RunnerClientTests
             ? Json("""{"plan":[],"live":{"text":""},"questions":[],"shots":[{"id":"20261213-100000","time":"2026-12-13T10:00:00+00:00","ok":true,"error":null,"files":["home-375.png","../bad.png"]}]}""")
             : r.RequestUri.AbsolutePath.EndsWith("big.png") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[RunnerClient.MaxShotBytes + 1]) }
             : r.RequestUri.AbsolutePath.EndsWith("gone.png") ? Json("{}", HttpStatusCode.NotFound)
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
+            : r.RequestUri.AbsolutePath.EndsWith("text.png") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("<html>not a picture</html>"u8.ToArray()) }
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) }));
         var shot = (await client.WorkAsync(Access, id, default)).Value!.Shots!.Single();
         Assert.True(shot.Ok);
         Assert.Equal(["home-375.png"], shot.Files);
         var png = await client.ShotAsync(Access, id, "20261213-100000", "home-375.png", default);
-        Assert.Equal([1, 2, 3], png.Value);
+        Assert.Equal(Png, png.Value);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.ShotAsync(Access, id, "20261213-100000", "text.png", default)).Code);   // not a PNG: refused
         Assert.Equal("Bearer " + Key, handler.Seen[^1].Headers.Authorization!.ToString());
         Assert.Equal($"http://192.0.2.10:8780/v1/sessions/{id:D}/shots/20261213-100000/home-375.png", handler.Seen[^1].RequestUri!.ToString());
         Assert.Equal(RunnerCodes.TooLarge, (await client.ShotAsync(Access, id, "20261213-100000", "big.png", default)).Code);
@@ -304,5 +308,63 @@ public class RunnerClientTests
         var gone = await client.SettleRequestAsync(Access, id, "gone", false, default);
         Assert.Equal("unknown_request", gone.Detail);
         Assert.Equal("runner_request_gone", Dev.Sessions.RunnerErrors.From(gone).Code);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[1,2]")]
+    [InlineData("[{\"ok\":true}]")]
+    [InlineData("\"text\"")]
+    [InlineData("42")]
+    [InlineData("null")]
+    [InlineData("")]
+    public async Task A_body_that_is_not_a_json_object_is_a_bad_answer_and_nothing_is_thrown(string body)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json(body)));
+        var id = Guid.NewGuid();
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.HealthAsync(Access, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.ProjectsAsync(Access, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.SessionsAsync(Access, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.WorkAsync(Access, id, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.EventsAsync(Access, id, 0, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.SettleRequestAsync(Access, id, "r1", true, default)).Code);
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.ToolsAsync(Access, default)).Code);
+    }
+
+    [Fact]
+    public async Task Arrays_and_fields_of_the_wrong_kind_are_skipped_not_thrown()
+    {
+        var (client, _) = Make((r, _) => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/work")
+            ? Json("""{"plan":[1,"x",null,[]],"questions":[5],"live":3,"checks":[7],"shots":["s"],"versions":[true],"requests":[[]]}""")
+            : Json("""{"sessions":[1,"x",[],null],"events":[3,"y"],"tools":[9]}""")));
+        var id = Guid.NewGuid();
+        Assert.Empty((await client.SessionsAsync(Access, default)).Value!);
+        Assert.Empty((await client.EventsAsync(Access, id, 0, default)).Value!);
+        Assert.Empty((await client.ToolsAsync(Access, default)).Value!);
+        var work = (await client.WorkAsync(Access, id, default)).Value!;
+        Assert.Empty(work.Plan);
+        Assert.Empty(work.Questions);
+        Assert.Empty(work.Requests!);
+    }
+
+    [Theory]
+    [InlineData("""{"error":"unknown_request","message":"m"}""")]
+    [InlineData("""{"error":{"code":"unknown_request","message":"m"}}""")]
+    public async Task A_refusal_is_read_in_the_flat_and_the_nested_shape(string body)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json(body, HttpStatusCode.NotFound)));
+        var reply = await client.SettleRequestAsync(Access, Guid.NewGuid(), "r1", true, default);
+        Assert.Equal((RunnerCodes.Refused, "unknown_request"), (reply.Code, reply.Detail));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"r1","state":"open"}""")]
+    [InlineData("""{"id":"r1","state":"declined"}""")]
+    [InlineData("""{"id":"other","state":"confirmed"}""")]
+    [InlineData("""{"ok":true}""")]
+    public async Task A_settle_counts_only_when_the_returned_request_is_in_the_state_asked_for(string body)
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json(body)));
+        Assert.Equal(RunnerCodes.BadAnswer, (await client.SettleRequestAsync(Access, Guid.NewGuid(), "r1", true, default)).Code);
     }
 }

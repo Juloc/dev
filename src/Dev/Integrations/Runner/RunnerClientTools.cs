@@ -10,7 +10,7 @@ public sealed partial class RunnerClient
     {
         var (fail, node) = await SendAsync(access, HttpMethod.Get, "/v1/tools", null, ct);
         if (fail is not null) return fail.To<IReadOnlyList<RunnerTool>>();
-        if (node?["tools"] is not JsonArray array) return RunnerReply<IReadOnlyList<RunnerTool>>.Fail(RunnerCodes.BadAnswer);
+        if (node.Field("tools") is not JsonArray array) return RunnerReply<IReadOnlyList<RunnerTool>>.Fail(RunnerCodes.BadAnswer);
         return RunnerReply<IReadOnlyList<RunnerTool>>.Of([.. array.Select(Tool).OfType<RunnerTool>()]);
     }
 
@@ -34,8 +34,7 @@ public sealed partial class RunnerClient
     internal static bool ToolNameOk(string? name) => name is { Length: > 0 and <= 32 } && name.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-') && name[0] != '-' && name[^1] != '-' && !name.Contains("--");
 
     private static RunnerTool? Tool(JsonNode? n) =>
-        n is not null && Text(n["name"]) is { } name && ToolNameOk(name)
-            ? new RunnerTool(name, Text(n["version"]), Text(n["previous"]), Text(n["newest"]), Date(n["lastCheck"]), Text(n["lastError"]),
-                n["automatic"] is JsonValue a && a.TryGetValue<bool>(out var auto) && auto, n["updating"] is JsonValue u && u.TryGetValue<bool>(out var up) && up)
+        n.Field("name").Str() is { } name && ToolNameOk(name)
+            ? new RunnerTool(name, n.Field("version").Str(), n.Field("previous").Str(), n.Field("newest").Str(), Date(n.Field("lastCheck")), n.Field("lastError").Str(), n.Field("automatic").Flag(), n.Field("updating").Flag())
             : null;
 }

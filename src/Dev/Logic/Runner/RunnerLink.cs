@@ -48,6 +48,23 @@ public sealed class RunnerLink(SettingsStore store, SecretBox box)
     public Task SaveUrlAsync(string url, CancellationToken ct) =>
         store.SetInstanceAsync(RunnerSettingRules.Url, System.Text.Json.JsonSerializer.Serialize(url), ct);
 
+    /// <summary>
+    /// Stores a new address. The stored key was made for the old address, so when the origin changes the key is removed first (it is never sent to another host; the person makes a new one). Returns whether the key was removed.
+    /// The key goes first: an interruption in between leaves the old address without a key, never the new address with the old key.
+    /// </summary>
+    public async Task<bool> ChangeUrlAsync(string url, CancellationToken ct)
+    {
+        var stored = await store.GetInstanceAsync(ct);
+        var drop = !KeepsKey(RunnerSettingRules.TextOf(stored, RunnerSettingRules.Url), url) && RunnerSettingRules.TextOf(stored, RunnerSettingRules.Key) is not null;
+        if (drop) await store.SetInstanceAsync(RunnerSettingRules.Key, System.Text.Json.JsonSerializer.Serialize(""), ct);
+        await SaveUrlAsync(url, ct);
+        return drop;
+    }
+
+    /// <summary>Whether a stored key still fits a new address: only when both are the same origin (the addresses are already in their normal form: scheme, host and port).</summary>
+    public static bool KeepsKey(string? oldUrl, string newUrl) =>
+        !string.IsNullOrEmpty(oldUrl) && !string.IsNullOrEmpty(newUrl) && string.Equals(oldUrl.TrimEnd('/'), newUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
     public static Error NotSet() => new(ErrorKind.Unavailable, RunnerCodes.NotSet, "The runner address or key is not set.");
 }
 

@@ -171,7 +171,7 @@ public sealed record RunnerUrlInput(string? Url);
 
 /// <summary>
 /// Sets the runner address. The address decides where the key is sent, so it is as dangerous as making the key: a step-up (AUTH-15), and the button of the form is the confirmation. Empty means no runner; anything else must pass
-/// <see cref="RunnerSettingRules.NormalizeUrl"/>. The history gets <c>runner.url</c> without the address.
+/// <see cref="RunnerSettingRules.NormalizeUrl"/>. A new origin removes the stored key (it was made for the old host). The history gets <c>runner.url</c> without the address.
 /// </summary>
 [NoTool("it decides where the runner key is sent; never a tool (TOOL-04)")]
 public sealed class SetRunnerUrl(RunnerLink link, AuditStore audit) : Service<RunnerUrlInput, None>
@@ -191,7 +191,7 @@ public sealed class SetRunnerUrl(RunnerLink link, AuditStore audit) : Service<Ru
 
     protected override async ValueTask<Result<None>> Run(Call<RunnerUrlInput> c)
     {
-        await link.SaveUrlAsync(Clean(c.In) ?? "", c.Ct);
+        await link.ChangeUrlAsync(Clean(c.In) ?? "", c.Ct);     // a new origin removes the stored key: the page then shows "no key" and the person makes a new one
         await audit.AddAsync(c.Caller.Name, "runner.url", c.Client.Address, "", c.Ct);
         return new None();
     }
