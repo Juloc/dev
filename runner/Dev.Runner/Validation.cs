@@ -97,6 +97,13 @@ public static partial class Validation
         return s;
     }
 
+    [GeneratedRegex("^[a-z0-9-]{1,40}$")]
+    private static partial Regex AppIdText();
+
+    /// <summary>The id of a store app in an install or update request.</summary>
+    public static string AppId(string? app) =>
+        app is not null && AppIdText().IsMatch(app) ? app : throw Bad("app must be 1 to 40 characters of a-z, 0-9 and -");
+
     public static string Id(string? id, string what)
     {
         if (id is null || !Ident().IsMatch(id)) throw Bad($"{what} must be 1 to 32 characters of a-z, 0-9, - and _");

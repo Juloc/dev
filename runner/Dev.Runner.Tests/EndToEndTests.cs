@@ -217,7 +217,7 @@ public sealed class EndToEndTests : IAsyncLifetime
         var init = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-06-18" } }));
         Assert.Equal("werkstatt", init.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString());
         var tools = (await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 2, method = "tools/list" }))).GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order().ToArray();
-        Assert.Equal(["ask", "check_run", "kit_lookup", "plan_set", "progress", "rule_lookup", "screenshot", "step_update", "version_save"], tools);
+        Assert.Equal(["ask", "check_run", "install_request", "kit_lookup", "plan_set", "progress", "rule_lookup", "screenshot", "step_update", "update_request", "version_save"], tools);
         var unknown = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 3, method = "nope/nothing" }));
         Assert.Equal(-32601, unknown.GetProperty("error").GetProperty("code").GetInt32());
         Assert.Equal(3, unknown.GetProperty("id").GetInt32());
@@ -276,5 +276,25 @@ public sealed class EndToEndTests : IAsyncLifetime
         // answered once: a second answer is refused
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", text = "again" }))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await new HttpClient { BaseAddress = _http.BaseAddress }.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", text = "x" }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Requests_are_settled_by_the_page_only_with_the_key_and_only_once()
+    {
+        var (id, token) = await StartSession();
+        var say = await J(await Rpc(id, token, Call("install_request", new { app = "my-app" })));
+        Assert.Contains("nothing happens", say.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
+        var work = await J(await _http.GetAsync($"/v1/sessions/{id}/work"));
+        var rid = work.GetProperty("requests")[0].GetProperty("id").GetString()!;
+        var anon = new HttpClient { BaseAddress = _http.BaseAddress };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsync($"/v1/sessions/{id}/requests/{rid}", Body(new { state = "confirmed" }))).StatusCode);
+        anon.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsync($"/v1/sessions/{id}/requests/{rid}", Body(new { state = "confirmed" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/v1/sessions/{id}/requests/nope", Body(new { state = "confirmed" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsync($"/v1/sessions/{id}/requests/{rid}", Body(new { state = "open" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PostAsync($"/v1/sessions/{id}/requests/{rid}", Body(new { state = "confirmed" }))).StatusCode);
+        var again = await _http.PostAsync($"/v1/sessions/{id}/requests/{rid}", Body(new { state = "declined" }));
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Equal("unknown_request", (await J(again)).GetProperty("error").GetProperty("code").GetString());
     }
 }

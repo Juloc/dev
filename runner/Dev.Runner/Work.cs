@@ -10,7 +10,10 @@ public sealed record PlanStep(string Id, string Title, string State, string Note
 public sealed record Question(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode);
 public sealed record OpenQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, string Asked);
 public sealed record LiveLine(string Text, string? Time);
-public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions, IReadOnlyList<ShotRun> Shots);
+public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions, IReadOnlyList<ShotRun> Shots, IReadOnlyList<InstallRequest> Requests);
+/// <summary>The agent's wish to install or update an app of the store; only the owner's confirmation on the page does anything. Kind is install or update, State is open, confirmed or declined.</summary>
+public sealed record InstallRequest(string Id, string Kind, string App, string Asked, string State);
+public sealed record SettleRequest(string? State);
 public sealed record AnswerItem(string Id, string Answer);
 public sealed record AskResult(bool TimedOut, IReadOnlyList<AnswerItem> Answers);
 public sealed record AnswerRequest(string? QuestionId, string? Choice, string? Text);
@@ -27,7 +30,8 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
     readonly SemaphoreSlim _checkGate = new(1, 1);
     readonly List<CheckRun> _checks = [];
     readonly List<VersionInfo> _versions = [];
-    public const int MaxOpenQuestions = 20;
+    public const int MaxOpenQuestions = 20, MaxOpenRequests = 5, MaxRequestsKept = 20;
+    readonly List<InstallRequest> _requests = [];
     readonly object _gate = new();
     List<PlanStep> _plan = [];
     LiveLine _live = new("", null);
@@ -111,12 +115,44 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         Emit("Werkstatt.answer", $"{questionId}: {answer}");
     }
 
+    /// <summary>install_request / update_request: only records that the agent asks; nothing is installed here. At most 5 open, one open per app and kind.</summary>
+    public InstallRequest Request(string kind, string? app)
+    {
+        var clean = Validation.AppId(app);
+        InstallRequest r;
+        lock (_gate)
+        {
+            if (_requests.Count(x => x.State == "open") >= MaxOpenRequests) throw new ApiException(409, "too_many_requests", "too many requests are open");
+            if (_requests.Any(x => x.State == "open" && x.Kind == kind && x.App == clean)) throw new ApiException(409, "request_open", $"a {kind} request for {clean} is already open");
+            r = new InstallRequest("r" + Guid.NewGuid().ToString("N")[..12], kind, clean, clock.GetUtcNow().ToString("O"), "open");
+            _requests.Add(r);
+        }
+        Emit("Werkstatt.request", $"{kind} {clean} ({r.Id})");
+        return r;
+    }
+
+    /// <summary>The page marks an open request confirmed or declined. An unknown or already settled one is refused (404 unknown_request).</summary>
+    public InstallRequest Settle(string? requestId, string? state)
+    {
+        if (state is not ("confirmed" or "declined")) throw new ApiException(400, "invalid_input", "state must be confirmed or declined");
+        InstallRequest r;
+        lock (_gate)
+        {
+            var i = _requests.FindIndex(x => x.Id == requestId && x.State == "open");
+            if (requestId is null || i < 0) throw new ApiException(404, "unknown_request", "no such open request");
+            r = _requests[i] with { State = state };
+            _requests[i] = r;
+        }
+        Emit("Werkstatt.request_settled", $"{r.Kind} {r.App} {state}");
+        return r;
+    }
+
     public WorkView View()
     {
         lock (_gate)
             return new WorkView([.. _plan], _live,
                 [.. _open.Values.OrderBy(v => v.Asked, StringComparer.Ordinal).Select(v => new OpenQuestion(v.Q.Id, v.Q.Text, v.Q.Choices, v.Q.Recommended, v.Q.Mode, v.Asked))],
-                [.. _checks], [.. _versions], [.. _shots]);
+                [.. _checks], [.. _versions], [.. _shots], [.. _requests.TakeLast(MaxRequestsKept)]);
     }
 
     BuildContext Build() => build ?? throw new ApiException(409, "no_project", "this session has no project folder");
