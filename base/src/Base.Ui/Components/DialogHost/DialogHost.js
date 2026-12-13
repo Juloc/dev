@@ -18,7 +18,21 @@ const send = async (url, init) => {
   return card ? { card } : {};
 };
 
+// the card is put into the page it opens over, and form="x" finds the FIRST #x of the document: a form id of the card that the page under it has too gets a unique one, and the card's form attributes follow
+let unique = 0;
+const uniqueForms = (card) => {
+  for (const f of card.querySelectorAll('form[id]')) {
+    const other = document.getElementById(f.id);
+    if (!other || (host && host.contains(other))) continue;
+    const was = f.id;
+    const now = was + '-dlg' + (++unique);
+    f.id = now;
+    for (const c of card.querySelectorAll('[form]')) if (c.getAttribute('form') === was) c.setAttribute('form', now);
+  }
+};
+
 const fill = (el, card) => {
+  uniqueForms(card);
   el.className = card.className.replace('as-page', '').trim() + (el === host ? ' blocking' : ' as-page');
   el.setAttribute('aria-labelledby', card.getAttribute('aria-labelledby') || '');
   el.replaceChildren(...[...card.childNodes].map((n) => document.adoptNode(n)));
@@ -77,7 +91,8 @@ async function post(e) {
   const data = new FormData(form, e.submitter);
   const multipart = (form.enctype || '').startsWith('multipart');
   let got = {};
-  try { got = await send(dialogUrl((e.submitter && e.submitter.formAction) || form.action, location.href) || location.pathname, { method: 'POST', body: multipart ? data : new URLSearchParams(data) }); } catch { /* below */ }
+  // a button's formAction is the page's own address when it has no formaction attribute (HTML), so the form's action counts then (Calendar, 12 Dec)
+  try { got = await send(dialogUrl(e.submitter && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action, location.href) || location.pathname, { method: 'POST', body: multipart ? data : new URLSearchParams(data) }); } catch { /* below */ }
   if (got.card) { if (own === host) show(got.card); else fill(own, got.card); return; }
   if (got.to) { if (own === host) await done(got.to); else location.replace(dialogUrl(got.to, location.href) || '/'); return; }
   form.submit();

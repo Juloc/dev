@@ -85,7 +85,7 @@ public static class BaseApp
         services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
-        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false));
+        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false, options.Desk?.OwnPlaces ?? false));
         // the search of the desk (decision 398): the two sources of the base exist only with a desk; the host adds its own with AddSingleton<ISearchSource, ...>
         if (options.Desk is not null)
         {
@@ -181,6 +181,12 @@ public static class BaseApp
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto") { Parent = "/settings/connections" });
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps") { Parent = "/settings/connections" });
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside") { Parent = "/settings/connections" });
+        // the areas stand by group, so a heading is written once: Personal first, then the app's own other groups, Administration last; inside a group the app's own areas come before the base's (the order they were added in)
+        var slots = Enumerable.Range(0, places.Count).Where(i => places[i].IsArea).ToList();
+        var groups = slots.Select(i => places[i].SettingsGroup).Distinct().ToList();
+        int Rank(Place p) => p.SettingsGroup == Person ? -1 : p.SettingsGroup == System ? int.MaxValue : groups.IndexOf(p.SettingsGroup);
+        var ordered = slots.Select(i => places[i]).OrderBy(Rank).ToList();      // OrderBy is stable
+        for (var k = 0; k < slots.Count; k++) places[slots[k]] = ordered[k];
         // decision 441: an app that marks its admin areas has the base's admin areas marked the same way
         if (options.TagAdminAreas)
             for (var k = 0; k < places.Count; k++)
