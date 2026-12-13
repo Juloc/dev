@@ -87,7 +87,7 @@ public static class ToolArchive
         throw new ToolException("the vendor's checksum list has no entry for the file");
     }
 
-    /// <summary>Unpacks a .tar.gz below <paramref name="dest"/>, dropping the first <paramref name="strip"/> path parts. A path with .., an absolute path or a link leaving the folder is an error; only files, folders and inside links are written.</summary>
+    /// <summary>Unpacks a .tar.gz below <paramref name="dest"/>, dropping the first <paramref name="strip"/> path parts. A path with .., an absolute path, a link leaving the folder or an entry below a link is an error. Files, folders, links and hard links (copied from their target in the folder) are written; any other entry type is an error.</summary>
     public static void ExtractTarGz(string file, string dest, int strip)
     {
         Directory.CreateDirectory(dest);
@@ -98,33 +98,102 @@ public static class ToolArchive
         while (tar.GetNextEntry() is { } entry)
         {
             if (entry.EntryType is TarEntryType.GlobalExtendedAttributes or TarEntryType.ExtendedAttributes) continue;
-            var parts = entry.Name.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToList();
-            if (entry.Name.StartsWith('/') || parts.Contains("..") || parts.Any(p => p.Contains('\0'))) throw new ToolException("the archive holds an unsafe path");
-            if (parts.Count <= strip) continue;
-            var target = Path.GetFullPath(Path.Combine(dest, string.Join('/', parts.Skip(strip))));
-            if (!target.StartsWith(root, StringComparison.Ordinal)) throw new ToolException("the archive holds an unsafe path");
+            var target = Inside(root, dest, entry.Name, strip, entry.Name.StartsWith('/'));
+            if (target is null) continue;
             switch (entry.EntryType)
             {
                 case TarEntryType.Directory:
+                    NoLinkOnWay(root, target);
                     Directory.CreateDirectory(target);
                     break;
                 case TarEntryType.RegularFile or TarEntryType.V7RegularFile:
                     total += entry.Length;
                     if (total > MaxUnpacked) throw new ToolException("the archive is too large");
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    Prepare(root, target);
                     entry.ExtractToFile(target, true);
                     break;
                 case TarEntryType.SymbolicLink:
                     var link = entry.LinkName;
-                    var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(target)!, link));
-                    if (string.IsNullOrEmpty(link) || link.StartsWith('/') || !(resolved + "/").StartsWith(root, StringComparison.Ordinal))
+                    if (string.IsNullOrEmpty(link) || link.StartsWith('/') || !LinkStaysInside(root, Path.GetDirectoryName(target)!, link))
                         throw new ToolException("the archive holds a link that leaves its folder");
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    Prepare(root, target);
                     File.CreateSymbolicLink(target, link);
                     break;
+                case TarEntryType.HardLink:
+                    // the target is a path in the archive: copy that file (it must already be written, a plain file inside the folder)
+                    var from = Inside(root, dest, entry.LinkName ?? "", strip, (entry.LinkName ?? "").StartsWith('/'));
+                    if (from is null) throw new ToolException("the archive holds a link that leaves its folder");
+                    NoLinkOnWay(root, from);
+                    var info = new FileInfo(from);
+                    if (!info.Exists || info.LinkTarget is not null) throw new ToolException("the archive holds a hard link to a file it does not hold");
+                    total += info.Length;
+                    if (total > MaxUnpacked) throw new ToolException("the archive is too large");
+                    Prepare(root, target);
+                    File.Copy(from, target, true);
+                    break;
                 default:
-                    break;   // hard links, devices, fifos: not written
+                    throw new ToolException("the archive holds an entry of a kind that is not allowed");
             }
         }
+    }
+
+    /// <summary>The full path of an archive path below <paramref name="dest"/> after dropping <paramref name="strip"/> parts, or null when nothing is left. An unsafe path is an error.</summary>
+    static string? Inside(string root, string dest, string name, int strip, bool absolute)
+    {
+        var parts = name.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToList();
+        if (absolute || parts.Contains("..") || parts.Any(p => p.Contains('\0'))) throw new ToolException("the archive holds an unsafe path");
+        if (parts.Count <= strip) return null;
+        var target = Path.GetFullPath(Path.Combine(dest, string.Join('/', parts.Skip(strip))));
+        return target.StartsWith(root, StringComparison.Ordinal) ? target : throw new ToolException("the archive holds an unsafe path");
+    }
+
+    /// <summary>Makes the folder of a file and refuses a link on the way or at the file itself (a write would go through it).</summary>
+    static void Prepare(string root, string target)
+    {
+        NoLinkOnWay(root, target);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (new FileInfo(target).LinkTarget is not null) throw new ToolException("the archive writes over a link");
+    }
+
+    /// <summary>Every existing part of the path below the root, up to the parent of the entry, must be a real folder: a link made earlier would lead the write elsewhere.</summary>
+    static void NoLinkOnWay(string root, string target)
+    {
+        var current = root.TrimEnd('/');
+        var rest = target[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in rest.Take(rest.Length - 1))
+        {
+            current += "/" + part;
+            if (new FileInfo(current).LinkTarget is not null) throw new ToolException("the archive writes below a link");
+        }
+    }
+
+    /// <summary>Follows a link's text from its folder as the system would: an existing link on the way is resolved to its real place, and after a part that does not exist yet no .. may follow (a link made later could change its meaning). The result must stay in the folder.</summary>
+    static bool LinkStaysInside(string root, string from, string link)
+    {
+        var current = from;
+        var unknown = false;
+        foreach (var part in link.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                if (unknown) return false;
+                current = Path.GetDirectoryName(current) ?? "/";
+            }
+            else
+            {
+                current = Path.Combine(current, part);
+                var info = new FileInfo(current);
+                if (info.LinkTarget is not null)
+                {
+                    var real = info.ResolveLinkTarget(true)?.FullName;
+                    if (real is null) unknown = true;
+                    else current = real;
+                }
+                else if (!info.Exists && !Directory.Exists(current)) unknown = true;
+            }
+            if (!(current + "/").StartsWith(root, StringComparison.Ordinal)) return false;
+        }
+        return true;
     }
 }
