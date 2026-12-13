@@ -18,3 +18,5 @@ SDK engine (merged): second engine `runner/engine-sdk/` (Agent SDK 0.3.346, acco
 Step 4 (branch `step-4-loop`): the MCP server `werkstatt` has `check_run`, `version_save`, `kit_lookup`, `rule_lookup`; the skill `slice`; the work view lists the last 20 checks and 50 versions, `GetWork` too (docs/RUNNER.md). No page change. Not checked: against the real `devq`/`check.sh` and the real `claude` (tests use a stub check and a temporary git repository). `preview_start` and `screenshot` are step 5.
 
 Step 6a (branch `step-6a-tools`): the runner keeps the coding tools in a tools folder with version folders and `current`, updates them nightly and on request (checksum, self-test, way back), API `/v1/tools`; the app has `Service/Tools/` (no page). Not done: the session PATH from version folders is not wired in; not checked against the real vendors (docs/RUNNER.md, Tools).
+
+Full check after merging the SDK engine, step 4 and step 6a (13 Dec): build, tests and walkthrough green; red only on CODE-06 (decision above). Runner tests: 125 of 131, the 6 failing EndToEnd tests need a real tmux, which this machine lacks.
