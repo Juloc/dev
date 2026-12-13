@@ -117,7 +117,7 @@ public static class Mcp
         }
     }
 
-    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress", "check_run", "version_save", "kit_lookup", "rule_lookup", "screenshot"];
+    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress", "check_run", "version_save", "kit_lookup", "rule_lookup", "screenshot", "install_request", "update_request"];
 
     static async Task<string> Call(string tool, JsonObject? a, SessionWork work, CancellationToken ct)
     {
@@ -144,6 +144,10 @@ public static class Mcp
                 var pages = a["pages"]?.Deserialize<List<ShotPage>>(Json);
                 var shot = await work.ShotAsync(pages, ct);
                 return shot.Ok ? "ok: " + string.Join(", ", shot.Files) + $" (run {shot.Id})" : "failed: " + shot.Error;
+            case "install_request":
+            case "update_request":
+                var req = work.Request(tool == "install_request" ? "install" : "update", Str(a, "app"));
+                return $"asked the owner; nothing happens until he confirms on the page (request {req.Id})";
             case "kit_lookup": return work.KitLookup(Str(a, "part"));
             case "rule_lookup": return work.RuleLookup(Str(a, "id"));
             default:
@@ -201,6 +205,10 @@ public static class Mcp
                     ["items"] = Schema(new JsonObject { ["name"] = Prop("string", $"kebab-case, up to {ShotTools.MaxName} characters"), ["path"] = Prop("string", $"the page, starts with /, up to {ShotTools.MaxPath} characters") }, "name", "path"),
                 },
             }, "pages")),
+        Tool("install_request", "Ask the owner to install an app of the store once it is finished and in the store. Only records the request; nothing is installed until he confirms on the page. Does not wait: never say the app is installed.",
+            Schema(new JsonObject { ["app"] = Prop("string", "the store app id: a-z, 0-9 and -, at most 40") }, "app")),
+        Tool("update_request", "Ask the owner to update an installed app of the store to its current version. Only records the request; nothing happens until he confirms on the page. Does not wait.",
+            Schema(new JsonObject { ["app"] = Prop("string", "the store app id: a-z, 0-9 and -, at most 40") }, "app")),
         Tool("kit_lookup", "Look up a part of the base kit (a component such as Chips): its lines in the guide contents and its summary comment. Read-only.",
             Schema(new JsonObject { ["part"] = Prop("string", "the part's name, letters only") }, "part")),
         Tool("rule_lookup", "Look up one rule of the base by its number: its line in the index and its paragraph. Read-only.",

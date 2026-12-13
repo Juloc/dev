@@ -23,3 +23,4 @@ You build exactly one step of the plan and report through the tools of the MCP s
 - One step per slice. Do not touch other steps' work.
 - Never push, merge or release; those are the owner's. Never put anything private into a commit.
 - Notes and messages are one plain line. No secrets, no tokens, no paths of the owner's machine.
+- When the app is finished and in the store, ask the owner with `install_request` (or `update_request` for an app that is already installed). It only records the request and does not wait; the owner confirms on the page. Never say the app is installed.

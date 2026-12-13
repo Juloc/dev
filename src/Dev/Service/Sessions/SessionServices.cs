@@ -21,6 +21,7 @@ public static class RunnerErrors
         RunnerCodes.Offline => new Error(ErrorKind.Unavailable, RunnerCodes.Offline, "The runner does not answer."),
         RunnerCodes.Denied => new Error(ErrorKind.BadGateway, RunnerCodes.Denied, "The runner does not accept the key."),
         RunnerCodes.Refused when reply.Detail == "unknown_question" => Error.NotFound("runner_question_gone", "The question is not open any more."),
+        RunnerCodes.Refused when reply.Detail == "unknown_request" => Error.NotFound("runner_request_gone", "The request is not open any more."),
         RunnerCodes.Refused when reply.Detail == "not_found" => Error.NotFound("runner_session_gone", "The runner has no such session."),
         RunnerCodes.Refused => new Error(ErrorKind.Conflict, RunnerCodes.Refused, "The runner refused the request" + (reply.Detail is { } d ? " (" + d + ")." : ".")),
         RunnerCodes.TooLarge => new Error(ErrorKind.BadGateway, RunnerCodes.TooLarge, "The runner's answer is too large."),

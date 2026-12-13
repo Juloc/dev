@@ -83,6 +83,13 @@ public static class RunnerApp
             sessions.Work.For(gid).Answer(req.QuestionId, req.Choice, req.Text);
             return Results.Json(new { ok = true }, Json);
         });
+        app.MapPost("/v1/sessions/{id}/requests/{requestId}", async (HttpContext ctx, string id, string requestId) =>
+        {
+            var gid = ParseId(id);
+            sessions.Events(gid, int.MaxValue);
+            var req = await ReadBody<SettleRequest>(ctx);
+            return Results.Json(sessions.Work.For(gid).Settle(requestId, req.State), Json);
+        });
         return app;
     }
 

@@ -22,6 +22,8 @@ public interface IRunnerClient
     Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct);
     /// <summary>One picture of the tool screenshot (png, at most 5 MiB). The run id and the file name come from the work view and are checked again here.</summary>
     Task<RunnerReply<byte[]>> ShotAsync(RunnerAccess access, Guid id, string runId, string file, CancellationToken ct);
+    /// <summary>Marks one open install or update request of a session confirmed or declined (the runner refuses one that is not open). It only records the owner's answer; the install itself is a store service.</summary>
+    Task<RunnerReply<bool>> SettleRequestAsync(RunnerAccess access, Guid id, string requestId, bool confirm, CancellationToken ct);
     Task<RunnerReply<IReadOnlyList<RunnerTool>>> ToolsAsync(RunnerAccess access, CancellationToken ct);
     Task<RunnerReply<RunnerTool>> UpdateToolAsync(RunnerAccess access, string name, CancellationToken ct);
     Task<RunnerReply<RunnerTool>> RollbackToolAsync(RunnerAccess access, string name, CancellationToken ct);
@@ -43,6 +45,12 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
 
     [GeneratedRegex(@"^[a-z0-9_.-]{1,40}$")]
     private static partial Regex CodeText();
+
+    [GeneratedRegex("^[a-z0-9]{1,32}$")]
+    private static partial Regex RequestIdText();
+
+    [GeneratedRegex("^[a-z0-9-]{1,40}$")]
+    private static partial Regex AppIdText();
 
     [GeneratedRegex(@"^\d{8}-\d{6}$")]
     private static partial Regex RunIdText();
@@ -124,7 +132,9 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
             ? new RunnerShot(sid, Date(x["time"]), Flag(x["ok"]), Text(x["error"]), x["files"] is JsonArray f ? [.. f.Select(Text).OfType<string>().Where(n => ShotFile().IsMatch(n))] : []) : null).OfType<RunnerShot>().ToList();
         var versions = (node["versions"] as JsonArray ?? []).Select(v => v is not null && Text(v["hash"]) is { } h
             ? new RunnerVersion(Date(v["time"]), h, Text(v["message"]) ?? "", Text(v["branch"]) ?? "") : null).OfType<RunnerVersion>().ToList();
-        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions, shots));
+        var requests = (node["requests"] as JsonArray ?? []).Select(x => x is not null && Text(x["id"]) is { } rid && RequestIdText().IsMatch(rid) && Text(x["kind"]) is "install" or "update" && Text(x["app"]) is { } app && AppIdText().IsMatch(app) && Text(x["state"]) is "open" or "confirmed" or "declined"
+            ? new RunnerInstallRequest(rid, Text(x["kind"])!, app, Date(x["asked"]), Text(x["state"])!) : null).OfType<RunnerInstallRequest>().ToList();
+        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions, shots, requests));
     }
 
     public async Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct)
@@ -133,6 +143,15 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         var (fail, node) = await SendAsync(access, HttpMethod.Post, $"/v1/sessions/{id:D}/answers", body.ToJsonString(), ct);
         if (fail is not null) return fail.To<bool>();
         return node?["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b ? RunnerReply<bool>.Of(true) : RunnerReply<bool>.Fail(RunnerCodes.BadAnswer);
+    }
+
+    public async Task<RunnerReply<bool>> SettleRequestAsync(RunnerAccess access, Guid id, string requestId, bool confirm, CancellationToken ct)
+    {
+        if (!RequestIdText().IsMatch(requestId)) return RunnerReply<bool>.Fail(RunnerCodes.NotSet);
+        var body = new JsonObject { ["state"] = confirm ? "confirmed" : "declined" };
+        var (fail, node) = await SendAsync(access, HttpMethod.Post, $"/v1/sessions/{id:D}/requests/{requestId}", body.ToJsonString(), ct);
+        if (fail is not null) return fail.To<bool>();
+        return node is not null ? RunnerReply<bool>.Of(true) : RunnerReply<bool>.Fail(RunnerCodes.BadAnswer);
     }
 
     public async Task<RunnerReply<byte[]>> ShotAsync(RunnerAccess access, Guid id, string runId, string file, CancellationToken ct)

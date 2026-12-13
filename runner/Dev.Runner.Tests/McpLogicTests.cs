@@ -141,4 +141,64 @@ public sealed class McpLogicTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Install_requests_are_validated_limited_and_not_doubled()
+    {
+        var work = Work(TimeSpan.FromSeconds(1), out var dir);
+        try
+        {
+            foreach (var bad in new[] { null, "", "Bad", "a b", "a/../b", "x_y", new string('a', 41), "a;rm" })
+                Assert.Equal("invalid_input", Code(() => work.Request("install", bad)));
+            var r = work.Request("install", "my-app");
+            Assert.Equal(("install", "my-app", "open"), (r.Kind, r.App, r.State));
+            Assert.Equal("request_open", Code(() => work.Request("install", "my-app")));
+            work.Request("update", "my-app");   // another kind is fine
+            for (var i = 0; i < 3; i++) work.Request("install", "app-" + i);
+            Assert.Equal(5, work.View().Requests.Count(x => x.State == "open"));
+            Assert.Equal("too_many_requests", Code(() => work.Request("install", "one-more")));
+            work.Settle(r.Id, "declined");
+            work.Request("install", "one-more");   // a settled one frees a place
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Only_an_open_request_can_be_settled_and_the_view_keeps_the_last_20()
+    {
+        var work = Work(TimeSpan.FromSeconds(1), out var dir);
+        try
+        {
+            var r = work.Request("update", "my-app");
+            Assert.Equal("invalid_input", Code(() => work.Settle(r.Id, "open")));
+            Assert.Equal("invalid_input", Code(() => work.Settle(r.Id, null)));
+            Assert.Equal("unknown_request", Code(() => work.Settle("nope", "confirmed")));
+            Assert.Equal("unknown_request", Code(() => work.Settle(null, "confirmed")));
+            Assert.Equal("confirmed", work.Settle(r.Id, "confirmed").State);
+            Assert.Equal("unknown_request", Code(() => work.Settle(r.Id, "declined")));
+            Assert.Equal("confirmed", work.View().Requests.Single().State);
+            for (var i = 0; i < 25; i++) work.Settle(work.Request("install", "a" + i).Id, "declined");
+            Assert.Equal(20, work.View().Requests.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task The_tools_only_record_and_do_not_wait()
+    {
+        var work = Work(TimeSpan.FromSeconds(1), out var dir);
+        try
+        {
+            var r = JsonDocument.Parse((await Mcp.Handle("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"install_request","arguments":{"app":"my-app"}}}""", work, default))!).RootElement.GetProperty("result");
+            Assert.False(r.GetProperty("isError").GetBoolean());
+            Assert.Contains("nothing happens until he confirms", r.GetProperty("content")[0].GetProperty("text").GetString());
+            var u = JsonDocument.Parse((await Mcp.Handle("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_request","arguments":{"app":"../x"}}}""", work, default))!).RootElement.GetProperty("result");
+            Assert.True(u.GetProperty("isError").GetBoolean());
+            Assert.Equal("install", work.View().Requests.Single().Kind);
+            var list = (await Mcp.Handle("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""", work, default))!;
+            Assert.Contains("install_request", list);
+            Assert.Contains("update_request", list);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
