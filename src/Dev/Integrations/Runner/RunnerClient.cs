@@ -17,7 +17,8 @@ public interface IRunnerClient
     Task<RunnerReply<RunnerSession>> StartAsync(RunnerAccess access, StartSessionInput input, CancellationToken ct);
     Task<RunnerReply<RunnerSession>> StopAsync(RunnerAccess access, Guid id, CancellationToken ct);
     Task<RunnerReply<IReadOnlyList<RunnerEvent>>> EventsAsync(RunnerAccess access, Guid id, int after, CancellationToken ct);
-    Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct);
+    /// <summary>The work view. With <paramref name="after"/> and <paramref name="waitSeconds"/> (1 to 25) the runner holds the answer until its revision is above <paramref name="after"/> or the time is up; such a call has a limit of waitSeconds + 5 s.</summary>
+    Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, long? after = null, int waitSeconds = 0, CancellationToken ct = default);
     /// <summary>Answers one open question with a choice or a free text (the runner checks both again).</summary>
     Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct);
     /// <summary>One picture of the tool screenshot (png, at most 5 MiB). The run id and the file name come from the work view and are checked again here.</summary>
@@ -41,7 +42,7 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
     public const int MaxShotBytes = 5 * 1024 * 1024;
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     /// <summary>The limit of the HttpClient itself, a little above <see cref="Timeout"/>.</summary>
-    public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(8);
+    public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(40);   // above the longest call (a wait of 25 s + 5 s); every call has its own limit below
 
     [GeneratedRegex(@"^[a-z0-9_.-]{1,40}$")]
     private static partial Regex CodeText();
@@ -117,9 +118,13 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         return RunnerReply<IReadOnlyList<RunnerEvent>>.Of(list);
     }
 
-    public async Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct)
+    public const int MaxWaitSeconds = 25;
+
+    public async Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, long? after = null, int waitSeconds = 0, CancellationToken ct = default)
     {
-        var (fail, node) = await SendAsync(access, HttpMethod.Get, $"/v1/sessions/{id:D}/work", null, ct);
+        var wait = Math.Clamp(waitSeconds, 0, MaxWaitSeconds);
+        var query = wait > 0 ? $"?after={Math.Max(-1, after ?? -1).ToString(CultureInfo.InvariantCulture)}&wait={wait.ToString(CultureInfo.InvariantCulture)}" : after is { } a ? $"?after={Math.Max(-1, a).ToString(CultureInfo.InvariantCulture)}" : "";
+        var (fail, node) = await SendAsync(access, HttpMethod.Get, $"/v1/sessions/{id:D}/work{query}", null, ct, wait > 0 ? Timeout + TimeSpan.FromSeconds(wait) : null);
         if (fail is not null) return fail.To<RunnerWork>();
         if (node?["plan"] is not JsonArray plan || node["questions"] is not JsonArray questions) return RunnerReply<RunnerWork>.Fail(RunnerCodes.BadAnswer);
         var steps = plan.Select(p => p is not null && Text(p["id"]) is { } sid ? new RunnerStep(sid, Text(p["title"]) ?? "", Text(p["state"]) ?? "waiting", Text(p["note"]) ?? "") : null).OfType<RunnerStep>().ToList();
@@ -134,7 +139,7 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
             ? new RunnerVersion(Date(v["time"]), h, Text(v["message"]) ?? "", Text(v["branch"]) ?? "") : null).OfType<RunnerVersion>().ToList();
         var requests = (node["requests"] as JsonArray ?? []).Select(x => x is not null && Text(x["id"]) is { } rid && RequestIdText().IsMatch(rid) && Text(x["kind"]) is "install" or "update" && Text(x["app"]) is { } app && AppIdText().IsMatch(app) && Text(x["state"]) is "open" or "confirmed" or "declined"
             ? new RunnerInstallRequest(rid, Text(x["kind"])!, app, Date(x["asked"]), Text(x["state"])!) : null).OfType<RunnerInstallRequest>().ToList();
-        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions, shots, requests));
+        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions, shots, requests, Number(node["rev"]) ?? 0));
     }
 
     public async Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct)
@@ -194,7 +199,7 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
     }
 
     /// <summary>One call: the failure (null when it worked) and the answer's JSON. Never throws for the network, a status or a body; a cancellation by the caller is rethrown.</summary>
-    private async Task<(Failed? Fail, JsonNode? Body)> SendAsync(RunnerAccess access, HttpMethod method, string path, string? json, CancellationToken ct)
+    private async Task<(Failed? Fail, JsonNode? Body)> SendAsync(RunnerAccess access, HttpMethod method, string path, string? json, CancellationToken ct, TimeSpan? limitTime = null)
     {
         if (!Uri.TryCreate(access.BaseUrl.TrimEnd('/') + path, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !HeaderValueOk(access.Key))
             return (new Failed(RunnerCodes.NotSet, null), null);
@@ -202,7 +207,7 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Key);
         if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Timeout);
+        limit.CancelAfter(limitTime ?? Timeout);
         try
         {
             using var response = await factory.CreateClient(ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);

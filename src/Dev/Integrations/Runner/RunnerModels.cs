@@ -29,8 +29,8 @@ public sealed record RunnerShot(string Id, DateTimeOffset? Time, bool Ok, string
 /// <summary>The agent's wish to install or update an app of the store (tools install_request and update_request). Kind is install or update; State is open, confirmed or declined. Nothing happens until the owner confirms.</summary>
 public sealed record RunnerInstallRequest(string Id, string Kind, string App, DateTimeOffset? Asked, string State);
 
-/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time), the open questions, the last checks (20) the saved versions (50) and the last 10 picture runs and the last 20 install requests. An older runner sends no checks, versions, shots and requests: they are then empty.</summary>
-public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions, IReadOnlyList<RunnerCheck>? Checks = null, IReadOnlyList<RunnerVersion>? Versions = null, IReadOnlyList<RunnerShot>? Shots = null, IReadOnlyList<RunnerInstallRequest>? Requests = null);
+/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time), the open questions, the last checks (20) the saved versions (50) and the last 10 picture runs and the last 20 install requests. Rev is the runner's revision of the work (it rises on every change; 0 from an older runner). An older runner sends no checks, versions, shots and requests: they are then empty.</summary>
+public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions, IReadOnlyList<RunnerCheck>? Checks = null, IReadOnlyList<RunnerVersion>? Versions = null, IReadOnlyList<RunnerShot>? Shots = null, IReadOnlyList<RunnerInstallRequest>? Requests = null, long Rev = 0);
 
 public sealed record StartSessionInput(string Project, string Account, string Prompt, string Name);
 

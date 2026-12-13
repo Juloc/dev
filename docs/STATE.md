@@ -26,3 +26,5 @@ Step 5a (branch of the chief): the tool `screenshot` of the MCP server `werkstat
 Step 7a (store door): services `ListStoreApps`, `InstallApp`, `UpdateApp`, `UninstallApp`, `GetInstallJob` (`Service/Store/`) and the client `Integrations/DockerApp/`; setting `dockerapp.url`, permission `dev.store`; no page yet. Not checked: against the real docker app (tests use an in-memory handler).
 
 Install requests: the MCP tools `install_request` and `update_request` only record a request (at most 5 open per session); the work view lists them, `POST /v1/sessions/{id}/requests/{requestId}` settles one, and the app service `SettleInstallRequest` (`dev.store`) starts the install or update through `StoreInstaller` before it marks the request confirmed (no page yet). Not checked: against a real runner and docker app.
+
+Live work: the runner counts a revision (`rev`) of each session's work and answers `/work?after=&wait=` as a long poll; the app's `WorkWatcher` follows every running session and publishes `work-<session>` on the stream `/api/live/work` (permission `dev.runner`); no page uses it yet. Not checked: against a real runner and a browser (tests use stubs).

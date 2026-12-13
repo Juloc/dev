@@ -62,6 +62,8 @@ public static class DevHost
         builder.Services.AddHttpClient(RunnerClient.ClientName).ConfigureHttpClient(h => h.Timeout = RunnerClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
         builder.Services.AddSingleton<RunnerLink>();
         builder.Services.AddSingleton<IRunnerClient, RunnerClient>();   // not TryAdd: a test puts a runner in memory after this
+        // follows the work of the running sessions and tells the live stream /api/live/work (a long poll from here: the runner keeps no address of the app)
+        builder.Services.AddHostedService(sp => new Dev.Work.WorkWatcher(ct => sp.GetRequiredService<RunnerLink>().OpenAsync(ct), sp.GetRequiredService<IRunnerClient>(), sp.GetRequiredService<LiveHub>(), TimeProvider.System));
         // the link to the docker app's install door: the same kind of client (no redirect, proxy or cookies, guarded connection), the finder of address and key (the key comes from the base's connect, scope install)
         builder.Services.AddHttpClient(DockerAppClient.ClientName).ConfigureHttpClient(h => h.Timeout = DockerAppClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
         builder.Services.AddSingleton<DockerAppLink>();
@@ -70,6 +72,7 @@ public static class DevHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
+        app.MapLiveStream("/api/live/work", DevPermissions.Runner, caller => Dev.Work.WorkWatcher.Topic);   // only the people with dev.runner read it
         return app;
     }
 

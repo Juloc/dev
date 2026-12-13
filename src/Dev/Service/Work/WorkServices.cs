@@ -16,7 +16,7 @@ public sealed class GetWork(RunnerLink link, IRunnerClient runner) : Service<Gui
     {
         var access = await link.OpenAsync(c.Ct);
         if (!access.Ok) return access.Error!;
-        var reply = await runner.WorkAsync(access.Value, c.In, c.Ct);
+        var reply = await runner.WorkAsync(access.Value, c.In, ct: c.Ct);
         return reply.Ok ? reply.Value! : RunnerErrors.From(reply);
     }
 }

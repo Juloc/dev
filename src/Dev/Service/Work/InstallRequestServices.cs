@@ -27,7 +27,7 @@ public sealed class SettleInstallRequest(RunnerLink link, IRunnerClient runner, 
         string? job = null;
         if (clean.Confirm)
         {
-            var work = await runner.WorkAsync(access.Value, clean.Session, c.Ct);
+            var work = await runner.WorkAsync(access.Value, clean.Session, ct: c.Ct);
             if (!work.Ok) return RunnerErrors.From(work);
             var request = work.Value!.Requests?.FirstOrDefault(r => r.Id == clean.RequestId && r.State == "open");
             if (request is null) return Error.NotFound("runner_request_gone", "The request is not open any more.");

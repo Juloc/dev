@@ -249,6 +249,25 @@ public sealed class EndToEndTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Work_wait_is_checked_and_a_change_wakes_it()
+    {
+        var (id, token) = await StartSession();
+        foreach (var bad in new[] { "0", "26", "-1" })
+        {
+            var r = await _http.GetAsync($"/v1/sessions/{id}/work?after=0&wait={bad}");
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            Assert.Equal("invalid_wait", (await J(r)).GetProperty("error").GetProperty("code").GetString());
+        }
+        var rev = (await J(await _http.GetAsync($"/v1/sessions/{id}/work"))).GetProperty("rev").GetInt64();
+        var wait = _http.GetAsync($"/v1/sessions/{id}/work?after={rev}&wait=20");
+        await Task.Delay(200);
+        Assert.False(wait.IsCompleted);
+        await Rpc(id, token, Call("progress", new { text = "hello" }));
+        var work = await J(await wait.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(work.GetProperty("rev").GetInt64() > rev);
+    }
+
+    [Fact]
     public async Task Ask_holds_until_the_answer_arrives_and_returns_it()
     {
         var (id, token) = await StartSession();

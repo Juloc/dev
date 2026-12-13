@@ -25,7 +25,7 @@ public class SettleInstallRequestTests
     {
         public List<RunnerInstallRequest> Requests { get; } = [];
         public List<string> Log { get; } = [];
-        public Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct) =>
+        public Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, long? after, int waitSeconds, CancellationToken ct) =>
             Task.FromResult(RunnerReply<RunnerWork>.Of(new RunnerWork([], "", null, [], Requests: [.. Requests])));
         public Task<RunnerReply<bool>> SettleRequestAsync(RunnerAccess access, Guid id, string requestId, bool confirm, CancellationToken ct)
         {

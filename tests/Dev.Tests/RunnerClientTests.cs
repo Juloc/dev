@@ -82,7 +82,7 @@ public class RunnerClientTests
         var (client, handler) = Make((r, _) => Task.FromResult(r.Method == HttpMethod.Get
             ? Json("""{"plan":[{"id":"a","title":"A","state":"running","note":""}],"live":{"text":"busy","time":"2026-12-12T10:00:00+00:00"},"questions":[{"id":"q1","text":"Which?","choices":["x","y"],"recommended":"y","mode":"plain","asked":"2026-12-12T10:00:00+00:00"}]}""")
             : r.Content!.ReadAsStringAsync().Result.Contains("gone") ? Json("""{"error":{"code":"unknown_question","message":"m"}}""", HttpStatusCode.NotFound) : Json("""{"ok":true}""")));
-        var work = (await client.WorkAsync(Access, id, default)).Value!;
+        var work = (await client.WorkAsync(Access, id)).Value!;
         Assert.Equal("running", work.Plan[0].State);
         Assert.Equal("busy", work.Live);
         Assert.Equal("y", work.Questions[0].Recommended);
@@ -97,13 +97,13 @@ public class RunnerClientTests
     public async Task Work_carries_the_checks_and_versions_and_an_older_runner_gives_none()
     {
         var (client, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":"","time":null},"questions":[],"checks":[{"time":"2026-12-13T10:00:00+00:00","green":false,"seconds":42,"full":false,"timedOut":false,"lines":["x FAIL"],"log":"a.log"}],"versions":[{"time":"2026-12-13T10:05:00+00:00","hash":"abc1234","message":"step 1","branch":"step-1"}]}""")));
-        var work = (await client.WorkAsync(Access, Guid.NewGuid(), default)).Value!;
+        var work = (await client.WorkAsync(Access, Guid.NewGuid())).Value!;
         Assert.False(work.Checks![0].Green);
         Assert.Equal(42, work.Checks[0].Seconds);
         Assert.Equal("x FAIL", work.Checks[0].Lines[0]);
         Assert.Equal("abc1234", work.Versions![0].Hash);
         var (old, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":""},"questions":[]}""")));
-        var oldWork = (await old.WorkAsync(Access, Guid.NewGuid(), default)).Value!;
+        var oldWork = (await old.WorkAsync(Access, Guid.NewGuid())).Value!;
         Assert.Empty(oldWork.Checks!);
         Assert.Empty(oldWork.Versions!);
     }
@@ -117,7 +117,7 @@ public class RunnerClientTests
             : r.RequestUri.AbsolutePath.EndsWith("big.png") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[RunnerClient.MaxShotBytes + 1]) }
             : r.RequestUri.AbsolutePath.EndsWith("gone.png") ? Json("{}", HttpStatusCode.NotFound)
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
-        var shot = (await client.WorkAsync(Access, id, default)).Value!.Shots!.Single();
+        var shot = (await client.WorkAsync(Access, id)).Value!.Shots!.Single();
         Assert.True(shot.Ok);
         Assert.Equal(["home-375.png"], shot.Files);
         var png = await client.ShotAsync(Access, id, "20261213-100000", "home-375.png", default);
@@ -131,7 +131,7 @@ public class RunnerClientTests
         Assert.False((await client.ShotAsync(Access, id, "20261213-100000", "../a.png", default)).Ok);
         Assert.Equal(calls, handler.Seen.Count);   // a bad name never leaves the app
         var (old, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":""},"questions":[]}""")));
-        Assert.Empty((await old.WorkAsync(Access, id, default)).Value!.Shots!);
+        Assert.Empty((await old.WorkAsync(Access, id)).Value!.Shots!);
     }
 
     [Fact]
@@ -152,6 +152,31 @@ public class RunnerClientTests
         var (client, _) = Make(async (_, ct) => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("{}"); });
         // the limit is five seconds of real time: the test waits for it on purpose
         var reply = await client.HealthAsync(Access, default);
+        Assert.Equal(RunnerCodes.Offline, reply.Code);
+    }
+
+    [Fact]
+    public async Task The_work_call_carries_after_and_wait_and_reads_the_revision()
+    {
+        var (client, handler) = Make((_, _) => Task.FromResult(Json("{\"plan\":[],\"questions\":[],\"rev\":7}")));
+        var id = Guid.NewGuid();
+        var work = (await client.WorkAsync(Access, id, 3, 25)).Value!;
+        Assert.Equal(7, work.Rev);
+        Assert.Equal($"/v1/sessions/{id:D}/work?after=3&wait=25", handler.Seen[0].RequestUri!.PathAndQuery);
+        await client.WorkAsync(Access, id);
+        Assert.Equal($"/v1/sessions/{id:D}/work", handler.Seen[1].RequestUri!.PathAndQuery);
+        await client.WorkAsync(Access, id, 9, 99);       // a wait above 25 is cut to 25
+        Assert.EndsWith("?after=9&wait=25", handler.Seen[2].RequestUri!.PathAndQuery);
+    }
+
+    [Fact]
+    public async Task A_long_wait_has_its_own_limit_of_the_wait_plus_five_seconds()
+    {
+        // the call is still open after the normal 5 s and is ended by the caller, not by the limit
+        var (client, _) = Make(async (_, ct) => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("{}"); });
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.WorkAsync(Access, Guid.NewGuid(), 0, 2, cts.Token));
+        var reply = await client.WorkAsync(Access, Guid.NewGuid(), 0, 1, default);   // 1 + 5 s: then the limit ends it
         Assert.Equal(RunnerCodes.Offline, reply.Code);
     }
 
@@ -291,7 +316,7 @@ public class RunnerClientTests
         var (client, handler) = Make((r, _) => Task.FromResult(r.Method == HttpMethod.Get
             ? Json("""{"plan":[],"live":{"text":"","time":null},"questions":[],"requests":[{"id":"r1a2b","kind":"install","app":"my-app","asked":"2026-12-13T10:00:00+00:00","state":"open"},{"id":"bad id","kind":"install","app":"x","state":"open"},{"id":"r2","kind":"wipe","app":"x","state":"open"},{"id":"r3","kind":"update","app":"../x","state":"open"}]}""")
             : r.RequestUri!.AbsolutePath.EndsWith("/gone") ? Json("""{"error":{"code":"unknown_request","message":"m"}}""", HttpStatusCode.NotFound) : Json("""{"id":"r1a2b","state":"confirmed"}""")));
-        var work = (await client.WorkAsync(Access, id, default)).Value!;
+        var work = (await client.WorkAsync(Access, id)).Value!;
         var request = Assert.Single(work.Requests!);
         Assert.Equal(("r1a2b", "install", "my-app", "open"), (request.Id, request.Kind, request.App, request.State));
         Assert.True((await client.SettleRequestAsync(Access, id, "r1a2b", true, default)).Ok);

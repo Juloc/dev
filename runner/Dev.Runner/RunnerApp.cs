@@ -7,6 +7,7 @@ namespace Dev.Runner;
 public static class RunnerApp
 {
     public const int MaxBody = 16 * 1024;
+    public const int MinWait = 1, MaxWait = 25;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string Version => typeof(RunnerApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0";
@@ -64,11 +65,14 @@ public static class RunnerApp
         app.MapPost("/v1/sessions/{id}/stop", (string id) => Results.Json(sessions.Stop(ParseId(id)), Json));
         app.MapGet("/v1/sessions/{id}/events", (string id, int? after) =>
             Results.Json(new { events = sessions.Events(ParseId(id), after ?? 0) }, Json));
-        app.MapGet("/v1/sessions/{id}/work", (string id) =>
+        // ?after=<rev>&wait=<seconds>: answers at once when the revision is above `after`; else waits for a change (at most `wait` seconds, 1 to 25) and answers the current view
+        app.MapGet("/v1/sessions/{id}/work", async (HttpContext ctx, string id, long? after, int? wait) =>
         {
             var gid = ParseId(id);
             sessions.Events(gid, int.MaxValue);   // 404 for a session that does not exist
-            return Results.Json(sessions.Work.For(gid).View(), Json);
+            if (wait is { } w && w is < MinWait or > MaxWait) throw new ApiException(400, "invalid_wait", $"wait must be {MinWait} to {MaxWait} seconds");
+            try { return Results.Json(await sessions.Work.For(gid).WaitView(after ?? -1, TimeSpan.FromSeconds(wait ?? 0), ctx.RequestAborted), Json); }
+            catch (OperationCanceledException) { return Results.StatusCode(499); }   // the caller went away
         });
         app.MapGet("/v1/sessions/{id}/shots/{runId}/{file}", (string id, string runId, string file) =>
         {

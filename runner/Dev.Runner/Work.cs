@@ -10,7 +10,7 @@ public sealed record PlanStep(string Id, string Title, string State, string Note
 public sealed record Question(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode);
 public sealed record OpenQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, string Asked);
 public sealed record LiveLine(string Text, string? Time);
-public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions, IReadOnlyList<ShotRun> Shots, IReadOnlyList<InstallRequest> Requests);
+public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions, IReadOnlyList<ShotRun> Shots, IReadOnlyList<InstallRequest> Requests, long Rev = 0);
 /// <summary>The agent's wish to install or update an app of the store; only the owner's confirmation on the page does anything. Kind is install or update, State is open, confirmed or declined.</summary>
 public sealed record InstallRequest(string Id, string Kind, string App, string Asked, string State);
 public sealed record SettleRequest(string? State);
@@ -33,9 +33,36 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
     public const int MaxOpenQuestions = 20, MaxOpenRequests = 5, MaxRequestsKept = 20;
     readonly List<InstallRequest> _requests = [];
     readonly object _gate = new();
+    long _rev;
+    TaskCompletionSource _changed = NewSignal();
     List<PlanStep> _plan = [];
     LiveLine _live = new("", null);
     readonly Dictionary<string, (Batch Batch, Question Q, string Asked)> _open = [];
+
+    static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>One more change: the revision rises and everyone who waits for a change is woken (the signal is replaced for the next wait). Call it under <c>_gate</c>.</summary>
+    void Changed()
+    {
+        _rev++;
+        var old = _changed;
+        _changed = NewSignal();
+        old.TrySetResult();
+    }
+
+    /// <summary>The view at once when its revision is above <paramref name="after"/>; else waits until a change or <paramref name="wait"/> is over (the clock's time), then the current view. The caller's token ends the wait with an <see cref="OperationCanceledException"/>.</summary>
+    public async Task<WorkView> WaitView(long after, TimeSpan wait, CancellationToken ct)
+    {
+        Task signal;
+        lock (_gate)
+        {
+            if (_rev > after || wait <= TimeSpan.Zero) return View();
+            signal = _changed.Task;
+        }
+        try { await signal.WaitAsync(wait, clock, ct); }
+        catch (TimeoutException) { /* no change in time: the current view */ }
+        return View();
+    }
 
     sealed class Batch(IReadOnlyList<Question> questions)
     {
@@ -52,7 +79,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
 
     public void SetPlan(IReadOnlyList<PlanStep> steps)
     {
-        lock (_gate) _plan = [.. steps];
+        lock (_gate) { _plan = [.. steps]; Changed(); }
         Emit("Werkstatt.plan", $"{steps.Count} steps");
     }
 
@@ -65,6 +92,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
             if (i < 0) throw new ApiException(400, "invalid_input", $"there is no step {stepId}; set the plan first");
             step = _plan[i] with { State = state, Note = note };
             _plan[i] = step;
+            Changed();
         }
         Emit("Werkstatt.step", $"{stepId} {state}" + (note.Length > 0 ? ": " + note : ""));
         return step;
@@ -72,7 +100,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
 
     public void Progress(string text)
     {
-        lock (_gate) _live = new LiveLine(text, clock.GetUtcNow().ToString("O"));
+        lock (_gate) { _live = new LiveLine(text, clock.GetUtcNow().ToString("O")); Changed(); }
         Emit("Werkstatt.progress", text);
     }
 
@@ -87,6 +115,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
                 if (_open.ContainsKey(q.Id)) throw new ApiException(400, "invalid_input", $"the question {q.Id} is still open");
             var asked = clock.GetUtcNow().ToString("O");
             foreach (var q in questions) _open[q.Id] = (batch, q, asked);
+            Changed();
         }
         Emit("Werkstatt.ask", questions.Count == 1 ? questions[0].Text : $"{questions.Count} questions");
         var timedOut = false;
@@ -95,6 +124,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         catch (OperationCanceledException) { timedOut = true; }
         lock (_gate)
         {
+            if (questions.Any(q => _open.ContainsKey(q.Id))) Changed();
             foreach (var q in questions) _open.Remove(q.Id);
             return new AskResult(timedOut, [.. questions.Where(q => batch.Answers.ContainsKey(q.Id)).Select(q => new AnswerItem(q.Id, batch.Answers[q.Id]))]);
         }
@@ -110,6 +140,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
             answer = Validation.Answer(entry.Q, choice, text);
             entry.Batch.Answers[questionId] = answer;
             _open.Remove(questionId);
+            Changed();
             if (entry.Batch.Questions.All(q => entry.Batch.Answers.ContainsKey(q.Id))) entry.Batch.Done.TrySetResult();
         }
         Emit("Werkstatt.answer", $"{questionId}: {answer}");
@@ -126,6 +157,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
             if (_requests.Any(x => x.State == "open" && x.Kind == kind && x.App == clean)) throw new ApiException(409, "request_open", $"a {kind} request for {clean} is already open");
             r = new InstallRequest("r" + Guid.NewGuid().ToString("N")[..12], kind, clean, clock.GetUtcNow().ToString("O"), "open");
             _requests.Add(r);
+            Changed();
         }
         Emit("Werkstatt.request", $"{kind} {clean} ({r.Id})");
         return r;
@@ -142,6 +174,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
             if (requestId is null || i < 0) throw new ApiException(404, "unknown_request", "no such open request");
             r = _requests[i] with { State = state };
             _requests[i] = r;
+            Changed();
         }
         Emit("Werkstatt.request_settled", $"{r.Kind} {r.App} {state}");
         return r;
@@ -152,7 +185,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         lock (_gate)
             return new WorkView([.. _plan], _live,
                 [.. _open.Values.OrderBy(v => v.Asked, StringComparer.Ordinal).Select(v => new OpenQuestion(v.Q.Id, v.Q.Text, v.Q.Choices, v.Q.Recommended, v.Q.Mode, v.Asked))],
-                [.. _checks], [.. _versions], [.. _shots], [.. _requests.TakeLast(MaxRequestsKept)]);
+                [.. _checks], [.. _versions], [.. _shots], [.. _requests.TakeLast(MaxRequestsKept)], _rev);
     }
 
     BuildContext Build() => build ?? throw new ApiException(409, "no_project", "this session has no project folder");
@@ -165,7 +198,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         try
         {
             var (run, _) = await BuildTools.Check(b, stateDir, id, full, clock, ct);
-            lock (_gate) { _checks.Add(run); if (_checks.Count > MaxChecks) _checks.RemoveAt(0); }
+            lock (_gate) { _checks.Add(run); if (_checks.Count > MaxChecks) _checks.RemoveAt(0); Changed(); }
             Emit("Werkstatt.check", $"{(run.Green ? "green" : "red")} in {run.Seconds}s" + (run.Green ? "" : $", {run.Lines.Count} lines"));
             return run;
         }
@@ -176,7 +209,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
     public async Task<VersionInfo> VersionSaveAsync(string? message)
     {
         var v = await BuildTools.Save(Build(), message, clock);
-        lock (_gate) { _versions.Add(v); if (_versions.Count > MaxVersions) _versions.RemoveAt(0); }
+        lock (_gate) { _versions.Add(v); if (_versions.Count > MaxVersions) _versions.RemoveAt(0); Changed(); }
         Emit("Werkstatt.version", $"{v.Hash} {v.Message}");
         return v;
     }
@@ -187,7 +220,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
     {
         var b = Build();
         var run = await _shotTools.Take(id, b.ProjectDir, pages ?? [], ct);
-        lock (_gate) { _shots.Add(run); if (_shots.Count > ShotTools.MaxRuns) _shots.RemoveAt(0); }
+        lock (_gate) { _shots.Add(run); if (_shots.Count > ShotTools.MaxRuns) _shots.RemoveAt(0); Changed(); }
         Emit("Werkstatt.shots", run.Ok ? $"{run.Files.Count} pictures" : "no pictures: " + run.Error!.Split('\n')[0]);
         return run;
     }
