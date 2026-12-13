@@ -105,7 +105,11 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         var open = questions.Select(q => q is not null && Text(q["id"]) is { } qid
             ? new RunnerQuestion(qid, Text(q["text"]) ?? "", q["choices"] is JsonArray c ? [.. c.Select(Text).OfType<string>()] : [], Text(q["recommended"]), Text(q["mode"]) ?? "plain", Date(q["asked"]))
             : null).OfType<RunnerQuestion>().ToList();
-        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open));
+        var checks = (node["checks"] as JsonArray ?? []).Select(c => c is null ? null
+            : new RunnerCheck(Date(c["time"]), Flag(c["green"]), Int(c["seconds"]), Flag(c["full"]), Flag(c["timedOut"]), c["lines"] is JsonArray l ? [.. l.Select(Text).OfType<string>()] : [])).OfType<RunnerCheck>().ToList();
+        var versions = (node["versions"] as JsonArray ?? []).Select(v => v is not null && Text(v["hash"]) is { } h
+            ? new RunnerVersion(Date(v["time"]), h, Text(v["message"]) ?? "", Text(v["branch"]) ?? "") : null).OfType<RunnerVersion>().ToList();
+        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions));
     }
 
     public async Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct)
@@ -115,6 +119,10 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         if (fail is not null) return fail.To<bool>();
         return node?["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b ? RunnerReply<bool>.Of(true) : RunnerReply<bool>.Fail(RunnerCodes.BadAnswer);
     }
+
+    static bool Flag(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+    static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : 0;
 
     /// <summary>Why a call failed, before it is typed for the caller.</summary>
     internal sealed record Failed(string Code, string? Detail)

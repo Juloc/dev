@@ -117,7 +117,7 @@ public static class Mcp
         }
     }
 
-    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress"];
+    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress", "check_run", "version_save", "kit_lookup", "rule_lookup"];
 
     static async Task<string> Call(string tool, JsonObject? a, SessionWork work, CancellationToken ct)
     {
@@ -134,6 +134,14 @@ public static class Mcp
             case "progress":
                 work.Progress(Validation.Progress(Str(a, "text")));
                 return "ok";
+            case "check_run":
+                var run = await work.CheckRunAsync(a["full"] is JsonValue fv && fv.TryGetValue<bool>(out var full) && full, ct);
+                return JsonSerializer.Serialize(new { result = run.Green ? "green" : "red", seconds = run.Seconds, timedOut = run.TimedOut, lines = run.Lines, log = run.Log }, Json);
+            case "version_save":
+                var ver = await work.VersionSaveAsync(Str(a, "message"));
+                return JsonSerializer.Serialize(new { hash = ver.Hash, branch = ver.Branch }, Json);
+            case "kit_lookup": return work.KitLookup(Str(a, "part"));
+            case "rule_lookup": return work.RuleLookup(Str(a, "id"));
             default:
                 var mode = Validation.Mode(Str(a, "mode"));
                 var qs = Validation.Questions(a["questions"]?.Deserialize<List<QuestionInput>>(Json), mode);
@@ -176,6 +184,14 @@ public static class Mcp
             }, "id", "state")),
         Tool("progress", $"One short line of what you do now (cut after {Validation.MaxProgress} characters). The page shows it under the running step.",
             Schema(new JsonObject { ["text"] = Prop("string", "one line") }, "text")),
+        Tool("check_run", "Run the project's check (base/tools/check.sh --quick, through the queue) and wait. Gives {result: green or red, seconds, lines (only the failing lines and the last 10), log}. One check at a time; at most 30 minutes.",
+            Schema(new JsonObject { ["full"] = Prop("boolean", "true: the full check, with the walkthrough (without --quick)") })),
+        Tool("version_save", $"Save the work as a version: commit everything in the project on this session's own branch (never main or dev; never pushes). Gives {{hash, branch}}.",
+            Schema(new JsonObject { ["message"] = Prop("string", $"one line, at most {BuildTools.MaxMessage} characters") }, "message")),
+        Tool("kit_lookup", "Look up a part of the base kit (a component such as Chips): its lines in the guide contents and its summary comment. Read-only.",
+            Schema(new JsonObject { ["part"] = Prop("string", "the part's name, letters only") }, "part")),
+        Tool("rule_lookup", "Look up one rule of the base by its number: its line in the index and its paragraph. Read-only.",
+            Schema(new JsonObject { ["id"] = Prop("string", "the rule number, such as AUTH-03") }, "id")),
         Tool("ask", "Ask the owner and wait for the answer. Gives choices with your recommendation; the answer comes back as {answers:[{id,answer}]}. If no answer arrives in time, timedOut is true: go on with your recommendation and say so.",
             Schema(new JsonObject
             {

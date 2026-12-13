@@ -13,4 +13,6 @@ Step 3a (branch `step-3a-mcp`): the runner serves the MCP server `werkstatt` (`a
 
 Base 2.0.0 (13 Dec): the copy in `base/` is the release v2.0.0; full check green after step 3a merged.
 
-Branch `sdk-engine`: second engine `runner/engine-sdk/` (Agent SDK 0.3.346, account `api-guthaben`, budget per session); tested with stubs only, never with a real key or the real SDK run.
+SDK engine (merged): second engine `runner/engine-sdk/` (Agent SDK 0.3.346, account `api-guthaben`, budget per session); tested with stubs only, never with a real key or the real SDK run.
+
+Step 4 (branch `step-4-loop`): the MCP server `werkstatt` has `check_run`, `version_save`, `kit_lookup`, `rule_lookup`; the skill `slice`; the work view lists the last 20 checks and 50 versions, `GetWork` too (docs/RUNNER.md). No page change. Not checked: against the real `devq`/`check.sh` and the real `claude` (tests use a stub check and a temporary git repository). `preview_start` and `screenshot` are step 5.

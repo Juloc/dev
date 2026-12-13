@@ -42,8 +42,12 @@ public sealed class EndToEndTests : IAsyncLifetime
     {
         await _app.StopAsync();
         // only the tmux server of this test (own socket)
-        using var p = Process.Start(new ProcessStartInfo("tmux", ["-L", _socket, "kill-server"]) { RedirectStandardError = true });
-        p?.WaitForExit(5000);
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("tmux", ["-L", _socket, "kill-server"]) { RedirectStandardError = true });
+            p?.WaitForExit(5000);
+        }
+        catch (System.ComponentModel.Win32Exception) { /* no tmux on this machine: nothing was started, nothing to clean */ }
         _http.Dispose();
         Directory.Delete(_root, true);
     }

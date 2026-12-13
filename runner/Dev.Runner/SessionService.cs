@@ -13,9 +13,20 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
 {
     readonly object _gate = new();
     public McpTokens Tokens { get; } = new(config.StateDir);
-    public WorkRegistry Work { get; } = new(config.StateDir, config.AskWait, clock);
+    public WorkRegistry Work { get; } = new(config.StateDir, config.AskWait, clock, id => BuildOf(config, id));
     /// <summary>The address under which a session's claude reaches the MCP endpoint of this runner (always loopback); set by the app once the port is known.</summary>
     public Func<string> McpBaseUrl { get; set; } = () => "http://127.0.0.1:8780";
+    /// <summary>The project folder and settings of a session for the build tools; null when the session or its project is unknown.</summary>
+    static BuildContext? BuildOf(RunnerConfig config, Guid id)
+    {
+        try
+        {
+            var meta = JsonSerializer.Deserialize<SessionMeta>(File.ReadAllText(Path.Combine(config.StateDir, "meta", id.ToString("D") + ".json")));
+            return meta is null ? null : new BuildContext(Validation.Folder(meta.Project, config.ProjectsRoot, "invalid_project", "the project"), config.BuildTools);
+        }
+        catch (Exception e) when (e is IOException or JsonException or ApiException or UnauthorizedAccessException) { return null; }
+    }
+
     string SkillsRoot => Path.Combine(config.StateDir, "skillhome");
     string MetaDir => Path.Combine(config.StateDir, "meta");
     string MetaPath(Guid id) => Path.Combine(MetaDir, id.ToString("D") + ".json");
@@ -105,8 +116,8 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
             {
                 ["CLAUDE_CONFIG_DIR"] = Path.Combine(config.AccountsRoot, req.Account!),
                 ["RUNNER_STATE"] = config.StateDir,
-                // ask waits for the owner: the tool call of claude must wait longer than that (milliseconds)
-                ["MCP_TOOL_TIMEOUT"] = ((long)(config.AskWait.TotalMilliseconds + 120_000)).ToString(),
+                // ask waits for the owner and check_run for the check: the tool call of claude must wait longer than both (milliseconds)
+                ["MCP_TOOL_TIMEOUT"] = ((long)(Math.Max(config.AskWait.TotalMilliseconds, config.BuildTools.CheckLimit.TotalMilliseconds) + 120_000)).ToString(),
             };
             var args = Tmux.NewSessionArgs(tmuxName, projectDir, env, config.EngineClaude, EngineArgs(id, name, SettingsPath(id), prompt, mcpConfig, PrepareSkills()));
             var (code, output) = tmux.Run(args);
