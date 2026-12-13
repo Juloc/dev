@@ -20,6 +20,10 @@ public interface IRunnerClient
     Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct);
     /// <summary>Answers one open question with a choice or a free text (the runner checks both again).</summary>
     Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct);
+    Task<RunnerReply<IReadOnlyList<RunnerTool>>> ToolsAsync(RunnerAccess access, CancellationToken ct);
+    Task<RunnerReply<RunnerTool>> UpdateToolAsync(RunnerAccess access, string name, CancellationToken ct);
+    Task<RunnerReply<RunnerTool>> RollbackToolAsync(RunnerAccess access, string name, CancellationToken ct);
+    Task<RunnerReply<RunnerTool>> SetToolAutoAsync(RunnerAccess access, string name, bool on, CancellationToken ct);
 }
 
 /// <summary>
