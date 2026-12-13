@@ -102,6 +102,7 @@ public sealed class EndToEndTests : IAsyncLifetime
     [Fact]
     public async Task A_session_starts_in_tmux_is_listed_and_stops()
     {
+        NeedTmux();
         var r = await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one", prompt = "hello world", name = "first" }));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var s = await J(r);
@@ -140,6 +141,7 @@ public sealed class EndToEndTests : IAsyncLifetime
     [Fact]
     public async Task At_most_the_set_number_of_sessions_run()
     {
+        NeedTmux();
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.Created, (await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one" }))).StatusCode);
         var r = await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one" }));
@@ -149,8 +151,13 @@ public sealed class EndToEndTests : IAsyncLifetime
 
     // ---- the MCP endpoint ----
 
+    /// <summary>The tests that start a session need a real tmux; a machine without one skips them (named in the result), it does not fail them.</summary>
+    static readonly bool HasTmux = Environment.GetEnvironmentVariable("PATH")!.Split(':').Any(d => File.Exists(Path.Combine(d, "tmux")));
+    static void NeedTmux() => Assert.SkipUnless(HasTmux, "tmux is not installed on this machine");
+
     async Task<(string Id, string Token)> StartSession()
     {
+        NeedTmux();
         var r = await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one" }));
         var id = (await J(r)).GetProperty("id").GetString()!;
         var cfg = JsonDocument.Parse(File.ReadAllText(Path.Combine(_state, "mcp", id + ".json"))).RootElement.GetProperty("mcpServers").GetProperty("werkstatt");
