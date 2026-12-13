@@ -57,6 +57,7 @@ err.runner_bad_answer = Der Runner hat eine Antwort gegeben, die nicht lesbar is
 err.runner_too_large = Die Antwort des Runners ist zu groß.
 err.runner_session_gone = Der Runner kennt diese Sitzung nicht.
 err.runner_question_gone = Die Frage ist nicht mehr offen (beantwortet oder abgelaufen).
+err.runner_request_gone = Die Anfrage ist nicht mehr offen (bestätigt oder abgelehnt).
 err.tool_busy = Das Werkzeug wird gerade aktualisiert oder zurückgesetzt. Versuch es noch einmal, wenn es fertig ist.
 err.tool_no_previous = Es gibt keine vorige Version, zu der man zurückgehen kann.
 err.runner_tool_gone = Der Runner kennt dieses Werkzeug nicht.

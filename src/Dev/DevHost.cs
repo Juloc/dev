@@ -65,6 +65,7 @@ public static class DevHost
         // the link to the docker app's install door: the same kind of client (no redirect, proxy or cookies, guarded connection), the finder of address and key (the key comes from the base's connect, scope install)
         builder.Services.AddHttpClient(DockerAppClient.ClientName).ConfigureHttpClient(h => h.Timeout = DockerAppClient.TotalTimeout).ConfigurePrimaryHttpMessageHandler(RunnerGuard.CreateHandler);
         builder.Services.AddSingleton<DockerAppLink>();
+        builder.Services.AddSingleton<Dev.Store.StoreInstaller>();
         builder.Services.AddSingleton<IDockerAppClient, DockerAppClient>();   // not TryAdd: a test puts the docker app in memory after this
         var app = builder.Build();
         app.UseBase();

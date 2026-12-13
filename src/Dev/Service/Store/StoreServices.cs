@@ -77,38 +77,24 @@ public sealed class ListStoreApps(DockerAppLink link, IDockerAppClient client) :
 
 /// <summary>Starts the install of one app of the store's catalog (never anything else) and returns the job to follow. The button is the confirmation.</summary>
 [NoTool("an install changes the server; only the owner's button starts it (TOOL-04)")]
-public sealed class InstallApp(DockerAppLink link, IDockerAppClient client) : Service<StoreAppRef, JobStarted>
+public sealed class InstallApp(StoreInstaller installer) : Service<StoreAppRef, JobStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, StorePermissions.Store) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(StoreAppRef input) => input.Check().Error;
 
-    protected override async ValueTask<Result<JobStarted>> Run(Call<StoreAppRef> c)
-    {
-        var access = await link.OpenAsync(c.Ct);
-        if (!access.Ok) return access.Error!;
-        var (clean, _) = c.In.Check();
-        var reply = await client.StartInstallAsync(access.Value, clean.App!, clean.Host, replace: false, c.Ct);
-        return reply.Ok ? new JobStarted(reply.Value!) : DockerAppErrors.From(reply);
-    }
+    protected override ValueTask<Result<JobStarted>> Run(Call<StoreAppRef> c) => installer.StartAsync(c.In, replace: false, c.Ct);
 }
 
 /// <summary>Reinstalls an installed app from the catalog's current entry (<c>replace</c>): the data stays, the new version rolls out.</summary>
 [NoTool("an update changes the server; only the owner's button starts it (TOOL-04)")]
-public sealed class UpdateApp(DockerAppLink link, IDockerAppClient client) : Service<StoreAppRef, JobStarted>
+public sealed class UpdateApp(StoreInstaller installer) : Service<StoreAppRef, JobStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, StorePermissions.Store) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(StoreAppRef input) => input.Check().Error;
 
-    protected override async ValueTask<Result<JobStarted>> Run(Call<StoreAppRef> c)
-    {
-        var access = await link.OpenAsync(c.Ct);
-        if (!access.Ok) return access.Error!;
-        var (clean, _) = c.In.Check();
-        var reply = await client.StartInstallAsync(access.Value, clean.App!, clean.Host, replace: true, c.Ct);
-        return reply.Ok ? new JobStarted(reply.Value!) : DockerAppErrors.From(reply);
-    }
+    protected override ValueTask<Result<JobStarted>> Run(Call<StoreAppRef> c) => installer.StartAsync(c.In, replace: true, c.Ct);
 }
 
 /// <summary>Starts the uninstall of one app and returns the job to follow.</summary>

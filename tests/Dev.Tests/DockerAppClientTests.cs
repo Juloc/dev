@@ -5,6 +5,7 @@ using Dev.DockerApp;
 using Dev.Integrations.DockerApp;
 using Dev.Integrations.Runner;
 using Dev.Store;
+using Dev.Work;
 
 namespace Dev.Tests;
 
@@ -243,9 +244,9 @@ public class DockerAppClientTests
     [Fact]
     public void The_store_services_are_for_the_store_permission_and_never_a_tool()
     {
-        foreach (var info in new[] { new ListStoreApps(null!, null!).Info, new InstallApp(null!, null!).Info, new UpdateApp(null!, null!).Info, new UninstallApp(null!, null!).Info, new GetInstallJob(null!, null!).Info })
+        foreach (var info in new[] { new ListStoreApps(null!, null!).Info, new InstallApp(null!).Info, new UpdateApp(null!).Info, new UninstallApp(null!, null!).Info, new GetInstallJob(null!, null!).Info, new SettleInstallRequest(null!, null!, null!).Info })
             Assert.Equal("dev.store", info.Permission);
-        foreach (var t in new[] { typeof(ListStoreApps), typeof(InstallApp), typeof(UpdateApp), typeof(UninstallApp), typeof(GetInstallJob) })
+        foreach (var t in new[] { typeof(ListStoreApps), typeof(InstallApp), typeof(UpdateApp), typeof(UninstallApp), typeof(GetInstallJob), typeof(SettleInstallRequest) })
             Assert.NotNull(Attribute.GetCustomAttribute(t, typeof(Base.Service.NoToolAttribute)));
     }
 }

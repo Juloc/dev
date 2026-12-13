@@ -283,4 +283,26 @@ public class RunnerClientTests
         }
         finally { listener.Stop(); }
     }
+
+    [Fact]
+    public async Task Work_carries_the_install_requests_and_settling_posts_only_a_checked_id_with_the_key()
+    {
+        var id = Guid.NewGuid();
+        var (client, handler) = Make((r, _) => Task.FromResult(r.Method == HttpMethod.Get
+            ? Json("""{"plan":[],"live":{"text":"","time":null},"questions":[],"requests":[{"id":"r1a2b","kind":"install","app":"my-app","asked":"2026-12-13T10:00:00+00:00","state":"open"},{"id":"bad id","kind":"install","app":"x","state":"open"},{"id":"r2","kind":"wipe","app":"x","state":"open"},{"id":"r3","kind":"update","app":"../x","state":"open"}]}""")
+            : r.RequestUri!.AbsolutePath.EndsWith("/gone") ? Json("""{"error":{"code":"unknown_request","message":"m"}}""", HttpStatusCode.NotFound) : Json("""{"id":"r1a2b","state":"confirmed"}""")));
+        var work = (await client.WorkAsync(Access, id, default)).Value!;
+        var request = Assert.Single(work.Requests!);
+        Assert.Equal(("r1a2b", "install", "my-app", "open"), (request.Id, request.Kind, request.App, request.State));
+        Assert.True((await client.SettleRequestAsync(Access, id, "r1a2b", true, default)).Ok);
+        Assert.Contains("\"state\":\"confirmed\"", handler.Bodies[^1]);
+        Assert.Equal($"/v1/sessions/{id:D}/requests/r1a2b", handler.Seen[^1].RequestUri!.AbsolutePath);
+        Assert.Equal("Bearer", handler.Seen[^1].Headers.Authorization!.Scheme);
+        var calls = handler.Seen.Count;
+        Assert.False((await client.SettleRequestAsync(Access, id, "../x", true, default)).Ok);
+        Assert.Equal(calls, handler.Seen.Count);   // a bad id is refused before any call
+        var gone = await client.SettleRequestAsync(Access, id, "gone", false, default);
+        Assert.Equal("unknown_request", gone.Detail);
+        Assert.Equal("runner_request_gone", Dev.Sessions.RunnerErrors.From(gone).Code);
+    }
 }
