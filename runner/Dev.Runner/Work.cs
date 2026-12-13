@@ -10,7 +10,7 @@ public sealed record PlanStep(string Id, string Title, string State, string Note
 public sealed record Question(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode);
 public sealed record OpenQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, string Asked);
 public sealed record LiveLine(string Text, string? Time);
-public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions);
+public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions);
 public sealed record AnswerItem(string Id, string Answer);
 public sealed record AskResult(bool TimedOut, IReadOnlyList<AnswerItem> Answers);
 public sealed record AnswerRequest(string? QuestionId, string? Choice, string? Text);
@@ -19,8 +19,12 @@ public sealed record AnswerRequest(string? QuestionId, string? Choice, string? T
 /// What the agent reported through the tools of one session: the plan, the live line and the open questions. Kept in memory (a restart of the runner starts it empty; the events stay in the event file).
 /// All changes go through one lock; <see cref="Ask"/> waits outside it.
 /// </summary>
-public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, TimeProvider clock)
+public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, TimeProvider clock, BuildContext? build = null)
 {
+    public const int MaxChecks = 20, MaxVersions = 50;
+    readonly SemaphoreSlim _checkGate = new(1, 1);
+    readonly List<CheckRun> _checks = [];
+    readonly List<VersionInfo> _versions = [];
     public const int MaxOpenQuestions = 20;
     readonly object _gate = new();
     List<PlanStep> _plan = [];
@@ -109,13 +113,43 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
     {
         lock (_gate)
             return new WorkView([.. _plan], _live,
-                [.. _open.Values.OrderBy(v => v.Asked, StringComparer.Ordinal).Select(v => new OpenQuestion(v.Q.Id, v.Q.Text, v.Q.Choices, v.Q.Recommended, v.Q.Mode, v.Asked))]);
+                [.. _open.Values.OrderBy(v => v.Asked, StringComparer.Ordinal).Select(v => new OpenQuestion(v.Q.Id, v.Q.Text, v.Q.Choices, v.Q.Recommended, v.Q.Mode, v.Asked))],
+                [.. _checks], [.. _versions]);
     }
+
+    BuildContext Build() => build ?? throw new ApiException(409, "no_project", "this session has no project folder");
+
+    /// <summary>check_run: one check at a time per session (a second call is refused while one runs). The run is kept (last 20) and written as the event Werkstatt.check.</summary>
+    public async Task<CheckRun> CheckRunAsync(bool full, CancellationToken ct)
+    {
+        var b = Build();
+        if (!await _checkGate.WaitAsync(0, CancellationToken.None)) throw new ApiException(409, "check_running", "a check of this session is still running");
+        try
+        {
+            var (run, _) = await BuildTools.Check(b, stateDir, id, full, clock, ct);
+            lock (_gate) { _checks.Add(run); if (_checks.Count > MaxChecks) _checks.RemoveAt(0); }
+            Emit("Werkstatt.check", $"{(run.Green ? "green" : "red")} in {run.Seconds}s" + (run.Green ? "" : $", {run.Lines.Count} lines"));
+            return run;
+        }
+        finally { _checkGate.Release(); }
+    }
+
+    /// <summary>version_save: commits the project on the session's own branch (never main or dev, never a push). Kept (last 50) and written as the event Werkstatt.version.</summary>
+    public async Task<VersionInfo> VersionSaveAsync(string? message)
+    {
+        var v = await BuildTools.Save(Build(), message, clock);
+        lock (_gate) { _versions.Add(v); if (_versions.Count > MaxVersions) _versions.RemoveAt(0); }
+        Emit("Werkstatt.version", $"{v.Hash} {v.Message}");
+        return v;
+    }
+
+    public string RuleLookup(string? ruleId) => Lookups.Rule(Build().ProjectDir, ruleId);
+    public string KitLookup(string? part) => Lookups.Kit(Build().ProjectDir, part);
 }
 
 /// <summary>The work of every session, made on first use.</summary>
-public sealed class WorkRegistry(string stateDir, TimeSpan askTimeout, TimeProvider clock)
+public sealed class WorkRegistry(string stateDir, TimeSpan askTimeout, TimeProvider clock, Func<Guid, BuildContext?>? build = null)
 {
     readonly ConcurrentDictionary<Guid, SessionWork> _all = new();
-    public SessionWork For(Guid id) => _all.GetOrAdd(id, i => new SessionWork(i, stateDir, askTimeout, clock));
+    public SessionWork For(Guid id) => _all.GetOrAdd(id, i => new SessionWork(i, stateDir, askTimeout, clock, build?.Invoke(i)));
 }
