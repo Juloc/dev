@@ -76,6 +76,36 @@ public class RunnerClientTests
     }
 
     [Fact]
+    public async Task Work_and_answer_calls_are_read_and_sent_and_an_unknown_question_is_typed()
+    {
+        var id = Guid.NewGuid();
+        var (client, handler) = Make((r, _) => Task.FromResult(r.Method == HttpMethod.Get
+            ? Json("""{"plan":[{"id":"a","title":"A","state":"running","note":""}],"live":{"text":"busy","time":"2026-12-12T10:00:00+00:00"},"questions":[{"id":"q1","text":"Which?","choices":["x","y"],"recommended":"y","mode":"plain","asked":"2026-12-12T10:00:00+00:00"}]}""")
+            : r.Content!.ReadAsStringAsync().Result.Contains("gone") ? Json("""{"error":{"code":"unknown_question","message":"m"}}""", HttpStatusCode.NotFound) : Json("""{"ok":true}""")));
+        var work = (await client.WorkAsync(Access, id, default)).Value!;
+        Assert.Equal("running", work.Plan[0].State);
+        Assert.Equal("busy", work.Live);
+        Assert.Equal("y", work.Questions[0].Recommended);
+        Assert.True((await client.AnswerAsync(Access, id, "q1", "x", null, default)).Ok);
+        Assert.Contains("\"questionId\":\"q1\"", handler.Bodies[^1]);
+        var gone = await client.AnswerAsync(Access, id, "gone", null, "t", default);
+        Assert.Equal("unknown_question", gone.Detail);
+        Assert.Equal("runner_question_gone", Dev.Sessions.RunnerErrors.From(gone).Code);
+    }
+
+    [Fact]
+    public void An_answer_needs_a_choice_or_a_text_within_limits()
+    {
+        var s = Guid.NewGuid();
+        Assert.Null(new Dev.Work.AnswerInput(s, "q1", "x", null).Check().Error);
+        Assert.Null(new Dev.Work.AnswerInput(s, "q1", null, "free").Check().Error);
+        Assert.NotNull(new Dev.Work.AnswerInput(s, "q1", null, null).Check().Error);
+        Assert.NotNull(new Dev.Work.AnswerInput(s, "Q 1", "x", null).Check().Error);
+        Assert.NotNull(new Dev.Work.AnswerInput(s, "q1", null, new string('x', 2001)).Check().Error);
+        Assert.NotNull(new Dev.Work.AnswerInput(Guid.Empty, "q1", "x", null).Check().Error);
+    }
+
+    [Fact]
     public async Task A_call_that_takes_longer_than_five_seconds_is_runner_offline()
     {
         var (client, _) = Make(async (_, ct) => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("{}"); });

@@ -6,4 +6,8 @@
     <StartupObject>Dev.Runner.RunnerProgram</StartupObject>
     <!-- no package at all (CODE-02): only the shared framework -->
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the skills the runner hands to its sessions (skills/<name>/SKILL.md) -->
+    <Content Include="..\skills\**\*" Link="skills\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
