@@ -94,6 +94,21 @@ public class RunnerClientTests
     }
 
     [Fact]
+    public async Task Work_carries_the_checks_and_versions_and_an_older_runner_gives_none()
+    {
+        var (client, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":"","time":null},"questions":[],"checks":[{"time":"2026-12-13T10:00:00+00:00","green":false,"seconds":42,"full":false,"timedOut":false,"lines":["x FAIL"],"log":"a.log"}],"versions":[{"time":"2026-12-13T10:05:00+00:00","hash":"abc1234","message":"step 1","branch":"step-1"}]}""")));
+        var work = (await client.WorkAsync(Access, Guid.NewGuid(), default)).Value!;
+        Assert.False(work.Checks![0].Green);
+        Assert.Equal(42, work.Checks[0].Seconds);
+        Assert.Equal("x FAIL", work.Checks[0].Lines[0]);
+        Assert.Equal("abc1234", work.Versions![0].Hash);
+        var (old, _) = Make((_, _) => Task.FromResult(Json("""{"plan":[],"live":{"text":""},"questions":[]}""")));
+        var oldWork = (await old.WorkAsync(Access, Guid.NewGuid(), default)).Value!;
+        Assert.Empty(oldWork.Checks!);
+        Assert.Empty(oldWork.Versions!);
+    }
+
+    [Fact]
     public void An_answer_needs_a_choice_or_a_text_within_limits()
     {
         var s = Guid.NewGuid();

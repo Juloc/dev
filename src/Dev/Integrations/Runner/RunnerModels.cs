@@ -17,8 +17,14 @@ public sealed record RunnerStep(string Id, string Title, string State, string No
 /// <summary>A question of the agent that waits for the owner.</summary>
 public sealed record RunnerQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, DateTimeOffset? Asked);
 
-/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time) and the open questions.</summary>
-public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions);
+/// <summary>One run of the check (tool check_run): green or red, how long, and only the failing lines; the full log stays in the runner.</summary>
+public sealed record RunnerCheck(DateTimeOffset? Time, bool Green, int Seconds, bool Full, bool TimedOut, IReadOnlyList<string> Lines);
+
+/// <summary>One saved version (tool version_save): the short hash of the commit on the session's branch.</summary>
+public sealed record RunnerVersion(DateTimeOffset? Time, string Hash, string Message, string Branch);
+
+/// <summary>What the agent of one session reports through its tools: the plan, the live line (with its time), the open questions, the last checks (20) and the saved versions (50). An older runner sends no checks and versions: both are then empty.</summary>
+public sealed record RunnerWork(IReadOnlyList<RunnerStep> Plan, string Live, DateTimeOffset? LiveTime, IReadOnlyList<RunnerQuestion> Questions, IReadOnlyList<RunnerCheck>? Checks = null, IReadOnlyList<RunnerVersion>? Versions = null);
 
 public sealed record StartSessionInput(string Project, string Account, string Prompt, string Name);
 
