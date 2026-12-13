@@ -8,6 +8,8 @@ using System.Text.Json;
 using Dev.Runner;
 using Dev.Runner.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Http;
 
 namespace Dev.Runner.Tests;
@@ -56,11 +58,15 @@ public sealed class StubVendor : IAsyncDisposable
             if (DownloadGate is { } gate) await gate.WaitAsync();
             return Results.Bytes(Archive(v), "application/gzip");
         });
-        _app.Start();
+        _app.StartAsync().GetAwaiter().GetResult();
         Url = _app.Urls.First().TrimEnd('/');
     }
 
-    public byte[] Archive(string v) => TarGz((($"gh_{v}_linux_{GhArch}/bin/gh"), Script.Replace("{v}", v), true));
+    readonly Dictionary<string, byte[]> _cache = [];
+    // the same bytes for the checksum and the download (a tar holds times, so it is made once)
+    public byte[] Archive(string v) { lock (_cache) return _cache.TryGetValue(v + Script, out var b) ? b : _cache[v + Script] = Make(v); }
+
+    byte[] Make(string v) => TarGz((($"gh_{v}_linux_{GhArch}/bin/gh"), Script.Replace("{v}", v), true));
 
     public static byte[] TarGz(params (string Name, string Content, bool Exec)[] files)
     {
@@ -115,7 +121,7 @@ public sealed class ToolsTests : IAsyncLifetime
         Assert.Equal("1.0.0", s.Newest);
         Assert.Equal("1.0.0", Current("gh"));
         Assert.True(File.Exists(Path.Combine(ToolsDir, "gh", "current", "bin", "gh")));
-        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(ToolsDir, "gh")).Where(d => Path.GetFileName(d).StartsWith(".tmp-")));
+        Assert.DoesNotContain(Directory.EnumerateDirectories(Path.Combine(ToolsDir, "gh")), d => Path.GetFileName(d).StartsWith(".tmp-"));
         // up to date: nothing is downloaded again
         var before = _vendor.Downloads;
         await _tools.UpdateAsync("gh");
@@ -246,7 +252,7 @@ public sealed class ToolsTests : IAsyncLifetime
         Assert.False(_tools.Status(ToolManager.Def("gh")).Updating);
         Assert.Equal("1.0.0", Current("gh"));
         _ = status;
-        _tools.StartUpdate("gh").Done.Wait();   // free again
+        await _tools.StartUpdate("gh").Done;   // free again
     }
 
     [Fact]
