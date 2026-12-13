@@ -13,6 +13,8 @@ A small program in the Dev Linux (`runner/Dev.Runner`, .NET 10, no package) that
 | `RUNNER_LISTEN` | `address:port` of the page link (default `127.0.0.1:8780`) |
 | `RUNNER_ENGINE_CLAUDE` | path of the `claude` binary (default `claude`; tests use a fake script) |
 | `RUNNER_TMUX_SOCKET` | optional: own tmux server (`tmux -L`), used by the tests |
+| `RUNNER_ASK_TIMEOUT_MINUTES` | how long the tool `ask` waits for the owner, 1 to 720 (default 30) |
+| `RUNNER_SKILLS` | folder of the skills handed to sessions (default: `skills/` beside the program, built from `runner/skills/`) |
 
 ## API (HTTP, JSON, `Authorization: Bearer <key>` on every request)
 
@@ -23,8 +25,27 @@ A small program in the Dev Linux (`runner/Dev.Runner`, .NET 10, no package) that
 - `POST /v1/sessions` with `{project, account, prompt?, name?}` starts a session (201): tmux session `wb-<uuid8>` in the project folder, running `claude --session-id <uuid> --name <name> --remote-control --settings <file> [-- <prompt>]` with `CLAUDE_CONFIG_DIR` set.
 - `POST /v1/sessions/{id}/stop` kills the tmux session; state `stopped`.
 - `GET /v1/sessions/{id}/events?after=<n>` gives `{events:[{n, time, event, tool, text}]}`, the events after line n, at most 200.
+- `GET /v1/sessions/{id}/work` gives `{plan:[{id,title,state,note}], live:{text,time}, questions:[{id,text,choices,recommended,mode,asked}]}`: the plan, the live line and the questions that are open now (from memory; empty after a restart of the runner).
+- `POST /v1/sessions/{id}/answers` with `{questionId, choice?, text?}` answers one open question: `choice` must be one of its choices, else `text` (1 to 2000 characters, no NUL). Gives `{ok:true}`; `404 unknown_question` when the question is not open (unknown, already answered, timed out); `400 invalid_answer`.
 
 Errors: `{error:{code,message}}` with the codes `unauthorized` (401), `bad_request`, `invalid_project`, `invalid_account`, `invalid_prompt`, `invalid_name` (400), `not_found` (404), `too_many_sessions` (409), `body_too_large` (413), `start_failed`, `internal` (500).
+
+## MCP server `werkstatt` (the tools of the agent)
+
+Every session gets `--mcp-config <state>/mcp/<uuid>.json` (readable by the owner only): one HTTP server `werkstatt` at `http://127.0.0.1:<port>/mcp/<uuid>` with that session's own token in the `Authorization` header. The settings file allows the tools (`mcp__werkstatt`); `--add-dir <state>/skillhome` hands over the skills (`runner/skills/<name>/SKILL.md`, copied to `<state>/skillhome/.claude/skills/` at each start). `MCP_TOOL_TIMEOUT` is set to the ask timeout plus two minutes, so claude does not give up before the runner does.
+
+The endpoint is JSON-RPC 2.0 over streamable HTTP, written by hand (one POST, one JSON answer; no batches, no streaming). Methods: `initialize`, `ping`, `tools/list`, `tools/call`; notifications get 202. An unknown method gives error -32601, an unknown tool -32602, bad JSON -32700. A tool whose input is wrong answers with `isError` and the reason (the agent can fix it); nothing throws.
+
+| Tool | Input | Effect |
+|---|---|---|
+| `plan_set` | `steps[{id,title}]`, 1 to 30, id `a-z0-9_-` up to 32 and unique, title up to 120 | replaces the plan; every step `waiting` |
+| `step_update` | `id`, `state` (waiting, running, check, done, red), `note` up to 300 | moves one step |
+| `progress` | `text` | the live line; one line, cut to 200 characters |
+| `ask` | `questions[{id,text,choices[],recommended}]` (1 to 10, text up to 500, up to 8 choices of up to 120, recommended one of the choices), `mode` (plain or technical, default plain) | shows the questions on the page and waits until all are answered, the ask timeout is over or claude drops the call; returns `{timedOut, answers:[{id,answer}]}` (a timeout gives the answers so far; the open questions are closed) |
+
+At most 20 questions are open per session. The state is kept in memory per session; each change is also one event in the event file (`Werkstatt.plan`, `.step`, `.progress`, `.ask`, `.answer`), so the page's event list shows it. `Werkstatt.ask` makes the session state `waiting`, `Werkstatt.answer` `running`.
+
+Security of the endpoint: only a loopback peer (else 403); the token is 32 random bytes per session, made at start, written only into that session's config file and never logged or put into an event; the runner keeps its SHA-256 and compares in constant time (as for the key). A missing, wrong or other session's token, an unknown session and a stopped session all give a bare 401. After a restart of the runner the tokens of running sessions are read from their config files again. The runner key does not open `/mcp`, and a session token does not open `/v1`. Body at most 64 KiB.
 
 ## Hooks and state
 
@@ -41,6 +62,6 @@ State: Notification or Stop gives `waiting`; PreToolUse, PostToolUse or UserProm
 
 ## Checked and not checked
 
-Tested with a fake engine in real tmux. Not checked against the real `claude`: the `--` before the prompt, and `--remote-control` together with `--settings`.
+Tested with a fake engine in real tmux. Not checked against the real `claude`: the `--` before the prompt, `--remote-control` together with `--settings`, `--mcp-config` with an HTTP server and a Bearer header, skills from `--add-dir`, the permission entry `mcp__werkstatt`, and `MCP_TOOL_TIMEOUT` for a long `ask`.
 
 The Stop hook input has no text of the answer (checked in Claude Code 2.1.346), only `transcript_path`; the runner reads the last assistant text from the end of that file (at most 256 KiB, anything unexpected gives an empty text). The transcript's shape is not documented, so this may need a change after a Claude Code update; the page then shows an empty last text, nothing breaks.

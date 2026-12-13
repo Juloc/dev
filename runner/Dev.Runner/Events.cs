@@ -162,8 +162,8 @@ public static class SessionState
             switch (e)
             {
                 case "SessionEnd": return "stopped";
-                case "Notification" or "Stop": state = "waiting"; break;
-                case "PreToolUse" or "PostToolUse" or "UserPromptSubmit": state = "running"; break;
+                case "Notification" or "Stop" or "Werkstatt.ask": state = "waiting"; break;
+                case "PreToolUse" or "PostToolUse" or "UserPromptSubmit" or "Werkstatt.answer": state = "running"; break;
             }
         }
         return state;

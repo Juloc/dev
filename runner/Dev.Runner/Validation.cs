@@ -51,4 +51,109 @@ public static partial class Validation
         if (name.Any(char.IsControl)) throw new ApiException(400, "invalid_name", "the name holds a control character");
         return name;
     }
+
+    // ---- the tools of the MCP server "werkstatt" (docs/RUNNER.md): every value from the agent is checked here ----
+
+    public const int MaxSteps = 30, MaxStepTitle = 120, MaxNote = 300, MaxProgress = 200;
+    public const int MaxQuestions = 10, MaxQuestionText = 500, MaxChoices = 8, MaxChoice = 120, MaxAnswer = 2000;
+    public static readonly string[] StepStates = ["waiting", "running", "check", "done", "red"];
+    public static readonly string[] Modes = ["plain", "technical"];
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9_-]{0,31}$")]
+    private static partial Regex Ident();
+
+    static ApiException Bad(string message) => new(400, "invalid_input", message);
+
+    static string Line(string? s, int min, int max, string what)
+    {
+        if (s is null || s.Trim().Length < min) throw Bad($"{what} is missing");
+        s = s.Trim();
+        if (s.Length > max) throw Bad($"{what} is longer than {max} characters");
+        if (s.Any(c => char.IsControl(c))) throw Bad($"{what} holds a control character");
+        return s;
+    }
+
+    public static string Id(string? id, string what)
+    {
+        if (id is null || !Ident().IsMatch(id)) throw Bad($"{what} must be 1 to 32 characters of a-z, 0-9, - and _");
+        return id;
+    }
+
+    public static IReadOnlyList<PlanStep> Plan(IReadOnlyList<PlanStepInput>? steps)
+    {
+        if (steps is null || steps.Count == 0) throw Bad("steps is empty");
+        if (steps.Count > MaxSteps) throw Bad($"at most {MaxSteps} steps");
+        var seen = new HashSet<string>();
+        var list = new List<PlanStep>();
+        foreach (var s in steps)
+        {
+            var id = Id(s?.Id, "a step id");
+            if (!seen.Add(id)) throw Bad($"the step id {id} is used twice");
+            list.Add(new PlanStep(id, Line(s!.Title, 1, MaxStepTitle, "a step title"), "waiting", ""));
+        }
+        return list;
+    }
+
+    public static string StepState(string? state) =>
+        state is not null && StepStates.Contains(state) ? state : throw Bad("state must be one of " + string.Join(", ", StepStates));
+
+    /// <summary>A note may be empty; it is one line of at most 300 characters.</summary>
+    public static string Note(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note)) return "";
+        note = note.ReplaceLineEndings(" ").Trim();
+        if (note.Length > MaxNote) throw Bad($"the note is longer than {MaxNote} characters");
+        if (note.Any(char.IsControl)) throw Bad("the note holds a control character");
+        return note;
+    }
+
+    /// <summary>The live line: one line, cut to 200 characters (a longer line is cut, not refused: the agent writes it in passing).</summary>
+    public static string Progress(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw Bad("text is missing");
+        text = new string(text.ReplaceLineEndings(" ").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (text.Length == 0) throw Bad("text is missing");
+        return text.Length <= MaxProgress ? text : text[..MaxProgress];
+    }
+
+    public static string Mode(string? mode)
+    {
+        if (string.IsNullOrEmpty(mode)) return "plain";
+        return Modes.Contains(mode) ? mode : throw Bad("mode must be plain or technical");
+    }
+
+    public static IReadOnlyList<Question> Questions(IReadOnlyList<QuestionInput>? questions, string mode)
+    {
+        if (questions is null || questions.Count == 0) throw Bad("questions is empty");
+        if (questions.Count > MaxQuestions) throw Bad($"at most {MaxQuestions} questions");
+        var seen = new HashSet<string>();
+        var list = new List<Question>();
+        foreach (var q in questions)
+        {
+            var id = Id(q?.Id, "a question id");
+            if (!seen.Add(id)) throw Bad($"the question id {id} is used twice");
+            var choices = (q!.Choices ?? []).ToList();
+            if (choices.Count > MaxChoices) throw Bad($"at most {MaxChoices} choices");
+            for (var i = 0; i < choices.Count; i++) choices[i] = Line(choices[i], 1, MaxChoice, "a choice");
+            if (choices.Distinct().Count() != choices.Count) throw Bad("a choice is given twice");
+            var rec = string.IsNullOrEmpty(q.Recommended) ? null : Line(q.Recommended, 1, MaxChoice, "the recommendation");
+            if (rec is not null && !choices.Contains(rec)) throw Bad("the recommendation must be one of the choices");
+            list.Add(new Question(id, Line(q.Text, 1, MaxQuestionText, "a question text"), choices, rec, mode));
+        }
+        return list;
+    }
+
+    /// <summary>An answer: a chosen choice (must be one of the question's) or free text (1 to 2000 characters, no NUL, not both empty).</summary>
+    public static string Answer(Question q, string? choice, string? text)
+    {
+        if (!string.IsNullOrEmpty(choice))
+        {
+            if (!q.Choices.Contains(choice)) throw new ApiException(400, "invalid_answer", "the choice is not one of the question's choices");
+            return choice;
+        }
+        if (string.IsNullOrWhiteSpace(text)) throw new ApiException(400, "invalid_answer", "give a choice or a text");
+        if (text.Length > MaxAnswer) throw new ApiException(400, "invalid_answer", $"the text is longer than {MaxAnswer} characters");
+        if (text.Contains('\0')) throw new ApiException(400, "invalid_answer", "the text holds a NUL character");
+        return text.Trim();
+    }
 }

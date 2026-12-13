@@ -107,7 +107,9 @@ public sealed class EndToEndTests : IAsyncLifetime
         var args = Path.Combine(_accounts, "one", "args.txt");
         for (var i = 0; i < 50 && !File.Exists(Path.Combine(_accounts, "one", "cwd.txt")); i++) await Task.Delay(100);
         var lines = File.ReadAllLines(args);
-        Assert.Equal(["--session-id", id, "--name", "first", "--remote-control", "--settings", Path.Combine(_state, "settings", id + ".json"), "--", "hello world"], lines);
+        Assert.Equal(["--session-id", id, "--name", "first", "--remote-control", "--settings", Path.Combine(_state, "settings", id + ".json"),
+            "--mcp-config", Path.Combine(_state, "mcp", id + ".json"), "--add-dir", Path.Combine(_state, "skillhome"), "--", "hello world"], lines);
+        Assert.True(File.Exists(Path.Combine(_state, "skillhome", ".claude", "skills", "neue-app", "SKILL.md")));
         Assert.Equal(Path.Combine(_root, "projects", "demo-app"), File.ReadAllText(Path.Combine(_accounts, "one", "cwd.txt")).Trim());
         Assert.True(File.Exists(Path.Combine(_state, "settings", id + ".json")));
 
@@ -139,5 +141,129 @@ public sealed class EndToEndTests : IAsyncLifetime
         var r = await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one" }));
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
         Assert.Equal("too_many_sessions", (await J(r)).GetProperty("error").GetProperty("code").GetString());
+    }
+
+    // ---- the MCP endpoint ----
+
+    async Task<(string Id, string Token)> StartSession()
+    {
+        var r = await _http.PostAsync("/v1/sessions", Body(new { project = "demo-app", account = "one" }));
+        var id = (await J(r)).GetProperty("id").GetString()!;
+        var cfg = JsonDocument.Parse(File.ReadAllText(Path.Combine(_state, "mcp", id + ".json"))).RootElement.GetProperty("mcpServers").GetProperty("werkstatt");
+        Assert.Equal($"{_http.BaseAddress!.ToString().TrimEnd('/')}/mcp/{id}", cfg.GetProperty("url").GetString());
+        return (id, cfg.GetProperty("headers").GetProperty("Authorization").GetString()!["Bearer ".Length..]);
+    }
+
+    async Task<HttpResponseMessage> Rpc(string id, string? token, object msg)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/mcp/{id}") { Content = Body(msg) };
+        if (token is not null) req.Headers.Authorization = new("Bearer", token);
+        // the page's runner key must not open the MCP door either
+        return await new HttpClient { BaseAddress = _http.BaseAddress }.SendAsync(req);
+    }
+
+    static object Call(string tool, object args, int id = 1) => new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = tool, arguments = args } };
+
+    [Fact]
+    public async Task Mcp_is_refused_without_token_with_wrong_token_with_the_runner_key_and_with_another_sessions_token()
+    {
+        var (a, tokenA) = await StartSession();
+        var (b, tokenB) = await StartSession();
+        var ping = new { jsonrpc = "2.0", id = 1, method = "ping" };
+        Assert.Equal(HttpStatusCode.OK, (await Rpc(a, tokenA, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(a, null, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(a, "wrong", ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(a, Key, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(a, tokenB, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(Guid.NewGuid().ToString(), tokenA, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc("not-a-guid", tokenA, ping)).StatusCode);
+        // the session's token does not open the page's API
+        using var viaToken = new HttpClient { BaseAddress = _http.BaseAddress };
+        viaToken.DefaultRequestHeaders.Authorization = new("Bearer", tokenA);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await viaToken.GetAsync("/v1/sessions")).StatusCode);
+        // a stopped session's token is dead
+        await _http.PostAsync($"/v1/sessions/{a}/stop", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Rpc(a, tokenA, ping)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Rpc(b, tokenB, ping)).StatusCode);
+    }
+
+    [Fact]
+    public void Only_loopback_addresses_are_local()
+    {
+        Assert.True(Mcp.IsLocal(IPAddress.Loopback));
+        Assert.True(Mcp.IsLocal(IPAddress.IPv6Loopback));
+        Assert.True(Mcp.IsLocal(IPAddress.Parse("127.0.0.1").MapToIPv6()));
+        Assert.False(Mcp.IsLocal(IPAddress.Parse("192.0.2.5")));
+        Assert.False(Mcp.IsLocal(IPAddress.Parse("::ffff:192.0.2.5")));
+        Assert.False(Mcp.IsLocal(IPAddress.Any));
+        Assert.False(Mcp.IsLocal(null));
+    }
+
+    [Fact]
+    public async Task Mcp_speaks_json_rpc_and_refuses_an_unknown_method()
+    {
+        var (id, token) = await StartSession();
+        var init = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-06-18" } }));
+        Assert.Equal("werkstatt", init.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString());
+        var tools = (await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 2, method = "tools/list" }))).GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order().ToArray();
+        Assert.Equal(["ask", "plan_set", "progress", "step_update"], tools);
+        var unknown = await J(await Rpc(id, token, new { jsonrpc = "2.0", id = 3, method = "nope/nothing" }));
+        Assert.Equal(-32601, unknown.GetProperty("error").GetProperty("code").GetInt32());
+        Assert.Equal(3, unknown.GetProperty("id").GetInt32());
+        Assert.Equal(-32602, (await J(await Rpc(id, token, Call("rm_rf", new { })))).GetProperty("error").GetProperty("code").GetInt32());
+        using var bad = new HttpRequestMessage(HttpMethod.Post, $"/mcp/{id}") { Content = new StringContent("{nope", Encoding.UTF8, "application/json") };
+        bad.Headers.Authorization = new("Bearer", token);
+        Assert.Equal(-32700, (await J(await _http.SendAsync(bad))).GetProperty("error").GetProperty("code").GetInt32());
+        // a notification gets no answer
+        Assert.Equal(HttpStatusCode.Accepted, (await Rpc(id, token, new { jsonrpc = "2.0", method = "notifications/initialized" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Plan_steps_and_progress_reach_the_work_view_and_the_events()
+    {
+        var (id, token) = await StartSession();
+        await Rpc(id, token, Call("plan_set", new { steps = new[] { new { id = "one", title = "First" }, new { id = "two", title = "Second" } } }));
+        await Rpc(id, token, Call("step_update", new { id = "one", state = "running", note = "go" }));
+        await Rpc(id, token, Call("progress", new { text = new string('x', 300) }));
+        var work = await J(await _http.GetAsync($"/v1/sessions/{id}/work"));
+        Assert.Equal("running", work.GetProperty("plan")[0].GetProperty("state").GetString());
+        Assert.Equal("waiting", work.GetProperty("plan")[1].GetProperty("state").GetString());
+        Assert.Equal(200, work.GetProperty("live").GetProperty("text").GetString()!.Length);
+        var events = (await J(await _http.GetAsync($"/v1/sessions/{id}/events?after=0"))).GetProperty("events").EnumerateArray().Select(e => e.GetProperty("event").GetString()).ToArray();
+        Assert.Equal(["Werkstatt.plan", "Werkstatt.step", "Werkstatt.progress"], events);
+        // wrong input comes back as a tool error, not as a crash
+        var bad = await J(await Rpc(id, token, Call("step_update", new { id = "one", state = "flying" })));
+        Assert.True(bad.GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync($"/v1/sessions/{Guid.NewGuid()}/work")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Ask_holds_until_the_answer_arrives_and_returns_it()
+    {
+        var (id, token) = await StartSession();
+        var ask = Rpc(id, token, Call("ask", new { mode = "plain", questions = new[] { new { id = "q1", text = "Which colour?", choices = new[] { "red", "blue" }, recommended = "blue" } } }));
+        JsonElement work = default;
+        for (var i = 0; i < 100; i++)
+        {
+            work = await J(await _http.GetAsync($"/v1/sessions/{id}/work"));
+            if (work.GetProperty("questions").GetArrayLength() > 0) break;
+            await Task.Delay(50);
+        }
+        Assert.False(ask.IsCompleted);
+        Assert.Equal("blue", work.GetProperty("questions")[0].GetProperty("recommended").GetString());
+        // refused: an unknown question, a choice that is not offered
+        var unknown = await _http.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "nope", text = "x" }));
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal("unknown_question", (await J(unknown)).GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", choice = "green" }))).StatusCode);
+        Assert.False(ask.IsCompleted);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", choice = "red" }))).StatusCode);
+        var result = await J(await ask);
+        var text = JsonDocument.Parse(result.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.False(text.GetProperty("timedOut").GetBoolean());
+        Assert.Equal("red", text.GetProperty("answers")[0].GetProperty("answer").GetString());
+        // answered once: a second answer is refused
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", text = "again" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await new HttpClient { BaseAddress = _http.BaseAddress }.PostAsync($"/v1/sessions/{id}/answers", Body(new { questionId = "q1", text = "x" }))).StatusCode);
     }
 }

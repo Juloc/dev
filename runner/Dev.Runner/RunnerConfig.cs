@@ -9,8 +9,13 @@ public sealed record RunnerConfig(
     string Listen,
     string EngineClaude,
     string? TmuxSocket = null,
-    int MaxSessions = 8)
+    int MaxSessions = 8,
+    TimeSpan? AskTimeout = null,
+    string? SkillsDir = null)
 {
+    /// <summary>How long the tool ask waits for the owner (RUNNER_ASK_TIMEOUT_MINUTES, default 30).</summary>
+    public TimeSpan AskWait => AskTimeout ?? TimeSpan.FromMinutes(30);
+
     public static RunnerConfig FromEnvironment(Func<string, string?> get)
     {
         string Need(string name) =>
@@ -25,6 +30,10 @@ public sealed record RunnerConfig(
             Path.GetFullPath(Need("RUNNER_ACCOUNTS")),
             get("RUNNER_LISTEN") is { Length: > 0 } l ? l : "127.0.0.1:8780",
             get("RUNNER_ENGINE_CLAUDE") is { Length: > 0 } e ? e : "claude",
-            get("RUNNER_TMUX_SOCKET") is { Length: > 0 } s ? s : null);
+            get("RUNNER_TMUX_SOCKET") is { Length: > 0 } s ? s : null,
+            AskTimeout: get("RUNNER_ASK_TIMEOUT_MINUTES") is { Length: > 0 } m
+                ? int.TryParse(m, out var min) && min is >= 1 and <= 720 ? TimeSpan.FromMinutes(min) : throw new InvalidOperationException("RUNNER_ASK_TIMEOUT_MINUTES must be 1 to 720")
+                : null,
+            SkillsDir: get("RUNNER_SKILLS") is { Length: > 0 } k ? Path.GetFullPath(k) : null);
     }
 }

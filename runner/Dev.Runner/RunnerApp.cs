@@ -19,11 +19,19 @@ public static class RunnerApp
         builder.Logging.ClearProviders();
         var app = builder.Build();
         var sessions = new SessionService(config, new Tmux(config), hookCommandPrefix, TimeProvider.System);
+        // claude reaches the MCP endpoint over loopback and the port this runner really listens on
+        sessions.McpBaseUrl = () => "http://127.0.0.1:" + new Uri(app.Urls.First()).Port;
+        sessions.RestoreTokens();
 
         app.Use(async (ctx, next) =>
         {
             try
             {
+                if (ctx.Request.Path.StartsWithSegments("/mcp"))
+                {
+                    await Mcp(ctx, sessions);
+                    return;
+                }
                 if (!KeyCheck.Matches(ctx.Request.Headers.Authorization, config.KeySha256))
                     throw new ApiException(401, "unauthorized", "the key is missing or wrong");
                 await next();
@@ -45,25 +53,65 @@ public static class RunnerApp
         app.MapPost("/v1/sessions/{id}/stop", (string id) => Results.Json(sessions.Stop(ParseId(id)), Json));
         app.MapGet("/v1/sessions/{id}/events", (string id, int? after) =>
             Results.Json(new { events = sessions.Events(ParseId(id), after ?? 0) }, Json));
+        app.MapGet("/v1/sessions/{id}/work", (string id) =>
+        {
+            var gid = ParseId(id);
+            sessions.Events(gid, int.MaxValue);   // 404 for a session that does not exist
+            return Results.Json(sessions.Work.For(gid).View(), Json);
+        });
+        app.MapPost("/v1/sessions/{id}/answers", async (HttpContext ctx, string id) =>
+        {
+            var gid = ParseId(id);
+            sessions.Events(gid, int.MaxValue);
+            var req = await ReadBody<AnswerRequest>(ctx);
+            sessions.Work.For(gid).Answer(req.QuestionId, req.Choice, req.Text);
+            return Results.Json(new { ok = true }, Json);
+        });
         return app;
+    }
+
+    /// <summary>POST /mcp/{session}: only from this machine, only with that session's token. Every refusal is a bare status, nothing that tells which part was wrong.</summary>
+    static async Task Mcp(HttpContext ctx, SessionService sessions)
+    {
+        var segments = ctx.Request.Path.Value!.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (!Dev.Runner.Mcp.IsLocal(ctx.Connection.RemoteIpAddress)) { ctx.Response.StatusCode = 403; return; }
+        if (segments.Length != 2 || !Guid.TryParseExact(segments[1], "D", out var id)
+            || !sessions.Tokens.Matches(id, (string?)ctx.Request.Headers.Authorization))
+        { ctx.Response.StatusCode = 401; return; }
+        if (!HttpMethods.IsPost(ctx.Request.Method)) { ctx.Response.StatusCode = 405; return; }
+        var limit = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = Dev.Runner.Mcp.MaxBody;
+        var body = await ReadAll(ctx, Dev.Runner.Mcp.MaxBody);
+        var answer = await Dev.Runner.Mcp.Handle(body, sessions.Work.For(id), ctx.RequestAborted);
+        if (answer is null) { ctx.Response.StatusCode = 202; return; }
+        ctx.Response.ContentType = "application/json";
+        await ctx.Response.WriteAsync(answer);
     }
 
     static Guid ParseId(string id) =>
         Guid.TryParseExact(id, "D", out var g) ? g : throw new ApiException(404, "not_found", "no such session");
 
-    static async Task<StartRequest> ReadBody(HttpContext ctx)
+    static Task<StartRequest> ReadBody(HttpContext ctx) => ReadBody<StartRequest>(ctx);
+
+    static async Task<T> ReadBody<T>(HttpContext ctx)
     {
-        if (ctx.Request.ContentLength > MaxBody) throw new ApiException(413, "body_too_large", "the body is too large");
+        var text = await ReadAll(ctx, MaxBody);
+        try { return JsonSerializer.Deserialize<T>(text, Json) ?? throw new JsonException(); }
+        catch (JsonException) { throw new ApiException(400, "bad_request", "the body is not valid JSON"); }
+    }
+
+    static async Task<string> ReadAll(HttpContext ctx, int max)
+    {
+        if (ctx.Request.ContentLength > max) throw new ApiException(413, "body_too_large", "the body is too large");
         using var ms = new MemoryStream();
         var buf = new byte[4096];
         int n;
         while ((n = await ctx.Request.Body.ReadAsync(buf)) > 0)
         {
             ms.Write(buf, 0, n);
-            if (ms.Length > MaxBody) throw new ApiException(413, "body_too_large", "the body is too large");
+            if (ms.Length > max) throw new ApiException(413, "body_too_large", "the body is too large");
         }
-        try { return JsonSerializer.Deserialize<StartRequest>(ms.ToArray(), Json) ?? throw new JsonException(); }
-        catch (JsonException) { throw new ApiException(400, "bad_request", "the body is not valid JSON"); }
+        return System.Text.Encoding.UTF8.GetString(ms.ToArray());
     }
 
     static async Task Fail(HttpContext ctx, ApiException e)
