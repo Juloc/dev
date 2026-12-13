@@ -20,3 +20,5 @@ Step 4 (branch `step-4-loop`): the MCP server `werkstatt` has `check_run`, `vers
 Step 6a (branch `step-6a-tools`): the runner keeps the coding tools in a tools folder with version folders and `current`, updates them nightly and on request (checksum, self-test, way back), API `/v1/tools`; the app has `Service/Tools/` (no page). Not done: the session PATH from version folders is not wired in; not checked against the real vendors (docs/RUNNER.md, Tools).
 
 Full check after merging the SDK engine, step 4 and step 6a (13 Dec): build, tests and walkthrough green; red only on CODE-06 (decision above). Runner tests: 125 green, 6 EndToEnd tests skipped on a machine without tmux (they say so in the result).
+
+Step 5a (branch of the chief): the tool `screenshot` of the MCP server `werkstatt` makes the pictures through the base's picture mode and stores them per session; the work view lists them, the runner serves one png, the app has `RunnerClient.ShotAsync` and the service `GetShot` (no page). Not checked: against the real walkthrough (tests use a stub). Live preview is step 5b.

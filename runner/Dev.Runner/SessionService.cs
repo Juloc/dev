@@ -22,7 +22,7 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
         try
         {
             var meta = JsonSerializer.Deserialize<SessionMeta>(File.ReadAllText(Path.Combine(config.StateDir, "meta", id.ToString("D") + ".json")));
-            return meta is null ? null : new BuildContext(Validation.Folder(meta.Project, config.ProjectsRoot, "invalid_project", "the project"), config.BuildTools);
+            return meta is null ? null : new BuildContext(Validation.Folder(meta.Project, config.ProjectsRoot, "invalid_project", "the project"), config.BuildTools, config.ShotTools);
         }
         catch (Exception e) when (e is IOException or JsonException or ApiException or UnauthorizedAccessException) { return null; }
     }
@@ -117,7 +117,7 @@ public sealed class SessionService(RunnerConfig config, Tmux tmux, string hookCo
                 ["CLAUDE_CONFIG_DIR"] = Path.Combine(config.AccountsRoot, req.Account!),
                 ["RUNNER_STATE"] = config.StateDir,
                 // ask waits for the owner and check_run for the check: the tool call of claude must wait longer than both (milliseconds)
-                ["MCP_TOOL_TIMEOUT"] = ((long)(Math.Max(config.AskWait.TotalMilliseconds, config.BuildTools.CheckLimit.TotalMilliseconds) + 120_000)).ToString(),
+                ["MCP_TOOL_TIMEOUT"] = ((long)(Math.Max(Math.Max(config.AskWait.TotalMilliseconds, config.BuildTools.CheckLimit.TotalMilliseconds), config.ShotTools.Limit.TotalMilliseconds) + 120_000)).ToString(),
             };
             var args = Tmux.NewSessionArgs(tmuxName, projectDir, env, config.EngineClaude, EngineArgs(id, name, SettingsPath(id), prompt, mcpConfig, PrepareSkills()));
             var (code, output) = tmux.Run(args);

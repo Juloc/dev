@@ -34,7 +34,7 @@ public sealed partial record BuildSettings(string[]? CheckCmd = null, TimeSpan? 
 }
 
 /// <summary>What one session needs for the build tools: its project folder and the settings.</summary>
-public sealed record BuildContext(string ProjectDir, BuildSettings Settings);
+public sealed record BuildContext(string ProjectDir, BuildSettings Settings, ShotSettings? Shots = null);
 
 public sealed record CheckRun(string Time, bool Green, int Seconds, bool Full, bool TimedOut, IReadOnlyList<string> Lines, string Log);
 public sealed record VersionInfo(string Time, string Hash, string Message, string Branch);

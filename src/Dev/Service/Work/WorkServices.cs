@@ -38,3 +38,21 @@ public sealed class AnswerQuestion(RunnerLink link, IRunnerClient runner) : Serv
         return reply.Ok ? new None() : RunnerErrors.From(reply);
     }
 }
+
+/// <summary>The input of <see cref="GetShot"/>: the session, the run id from the work view and the png file name.</summary>
+public sealed record ShotInput(Guid Session, string RunId, string File);
+
+/// <summary>One picture of the tool screenshot, as png bytes (at most 5 MiB). Same permission as the work view; the run id and the file name are checked again by the client.</summary>
+[NoTool("a picture is for the owner's page; a tool never reads it (TOOL-04)")]
+public sealed class GetShot(RunnerLink link, IRunnerClient runner) : Service<ShotInput, byte[]>
+{
+    public override ServiceInfo Info => new(Op.Read, DevPermissions.Runner);
+
+    protected override async ValueTask<Result<byte[]>> Run(Call<ShotInput> c)
+    {
+        var access = await link.OpenAsync(c.Ct);
+        if (!access.Ok) return access.Error!;
+        var reply = await runner.ShotAsync(access.Value, c.In.Session, c.In.RunId, c.In.File, c.Ct);
+        return reply.Ok ? reply.Value! : RunnerErrors.From(reply);
+    }
+}

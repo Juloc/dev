@@ -20,6 +20,8 @@ public interface IRunnerClient
     Task<RunnerReply<RunnerWork>> WorkAsync(RunnerAccess access, Guid id, CancellationToken ct);
     /// <summary>Answers one open question with a choice or a free text (the runner checks both again).</summary>
     Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct);
+    /// <summary>One picture of the tool screenshot (png, at most 5 MiB). The run id and the file name come from the work view and are checked again here.</summary>
+    Task<RunnerReply<byte[]>> ShotAsync(RunnerAccess access, Guid id, string runId, string file, CancellationToken ct);
     Task<RunnerReply<IReadOnlyList<RunnerTool>>> ToolsAsync(RunnerAccess access, CancellationToken ct);
     Task<RunnerReply<RunnerTool>> UpdateToolAsync(RunnerAccess access, string name, CancellationToken ct);
     Task<RunnerReply<RunnerTool>> RollbackToolAsync(RunnerAccess access, string name, CancellationToken ct);
@@ -34,12 +36,19 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
 {
     public const string ClientName = "runner";
     public const int MaxAnswerBytes = 256 * 1024;
+    public const int MaxShotBytes = 5 * 1024 * 1024;
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     /// <summary>The limit of the HttpClient itself, a little above <see cref="Timeout"/>.</summary>
     public static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(8);
 
     [GeneratedRegex(@"^[a-z0-9_.-]{1,40}$")]
     private static partial Regex CodeText();
+
+    [GeneratedRegex(@"^\d{8}-\d{6}$")]
+    private static partial Regex RunIdText();
+
+    [GeneratedRegex(@"^[a-z0-9-]{1,80}\.png$")]
+    private static partial Regex ShotFile();
 
     public async Task<RunnerReply<string>> HealthAsync(RunnerAccess access, CancellationToken ct)
     {
@@ -111,9 +120,11 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
             : null).OfType<RunnerQuestion>().ToList();
         var checks = (node["checks"] as JsonArray ?? []).Select(c => c is null ? null
             : new RunnerCheck(Date(c["time"]), Flag(c["green"]), Int(c["seconds"]), Flag(c["full"]), Flag(c["timedOut"]), c["lines"] is JsonArray l ? [.. l.Select(Text).OfType<string>()] : [])).OfType<RunnerCheck>().ToList();
+        var shots = (node["shots"] as JsonArray ?? []).Select(x => x is not null && Text(x["id"]) is { } sid && RunIdText().IsMatch(sid)
+            ? new RunnerShot(sid, Date(x["time"]), Flag(x["ok"]), Text(x["error"]), x["files"] is JsonArray f ? [.. f.Select(Text).OfType<string>().Where(n => ShotFile().IsMatch(n))] : []) : null).OfType<RunnerShot>().ToList();
         var versions = (node["versions"] as JsonArray ?? []).Select(v => v is not null && Text(v["hash"]) is { } h
             ? new RunnerVersion(Date(v["time"]), h, Text(v["message"]) ?? "", Text(v["branch"]) ?? "") : null).OfType<RunnerVersion>().ToList();
-        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions));
+        return RunnerReply<RunnerWork>.Of(new RunnerWork(steps, Text(node["live"]?["text"]) ?? "", Date(node["live"]?["time"]), open, checks, versions, shots));
     }
 
     public async Task<RunnerReply<bool>> AnswerAsync(RunnerAccess access, Guid id, string questionId, string? choice, string? text, CancellationToken ct)
@@ -122,6 +133,35 @@ public sealed partial class RunnerClient(IHttpClientFactory factory) : IRunnerCl
         var (fail, node) = await SendAsync(access, HttpMethod.Post, $"/v1/sessions/{id:D}/answers", body.ToJsonString(), ct);
         if (fail is not null) return fail.To<bool>();
         return node?["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var b) && b ? RunnerReply<bool>.Of(true) : RunnerReply<bool>.Fail(RunnerCodes.BadAnswer);
+    }
+
+    public async Task<RunnerReply<byte[]>> ShotAsync(RunnerAccess access, Guid id, string runId, string file, CancellationToken ct)
+    {
+        if (!RunIdText().IsMatch(runId) || !ShotFile().IsMatch(file) || !Uri.TryCreate(access.BaseUrl.TrimEnd('/') + $"/v1/sessions/{id:D}/shots/{runId}/{file}", UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https") || !HeaderValueOk(access.Key))
+            return RunnerReply<byte[]>.Fail(RunnerCodes.NotSet);
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Key);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Timeout);
+        try
+        {
+            using var response = await factory.CreateClient(ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (!response.IsSuccessStatusCode) return RunnerReply<byte[]>.Fail(Map((int)response.StatusCode, null).Code);
+            if (response.Content.Headers.ContentLength is > 0 and var declared && declared > MaxShotBytes) return RunnerReply<byte[]>.Fail(RunnerCodes.TooLarge);
+            await using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
+            using var memory = new MemoryStream();
+            var buffer = new byte[8192];
+            int n;
+            while ((n = await stream.ReadAsync(buffer, limit.Token)) > 0)
+            {
+                if (memory.Length + n > MaxShotBytes) return RunnerReply<byte[]>.Fail(RunnerCodes.TooLarge);
+                memory.Write(buffer, 0, n);
+            }
+            return memory.Length == 0 ? RunnerReply<byte[]>.Fail(RunnerCodes.BadAnswer) : RunnerReply<byte[]>.Of(memory.ToArray());
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return RunnerReply<byte[]>.Fail(RunnerCodes.Offline, "timeout"); }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException) { return RunnerReply<byte[]>.Fail(RunnerCodes.Offline, "unreachable"); }
     }
 
     static bool Flag(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;

@@ -117,7 +117,7 @@ public static class Mcp
         }
     }
 
-    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress", "check_run", "version_save", "kit_lookup", "rule_lookup"];
+    static readonly string[] ToolNames = ["ask", "plan_set", "step_update", "progress", "check_run", "version_save", "kit_lookup", "rule_lookup", "screenshot"];
 
     static async Task<string> Call(string tool, JsonObject? a, SessionWork work, CancellationToken ct)
     {
@@ -140,6 +140,10 @@ public static class Mcp
             case "version_save":
                 var ver = await work.VersionSaveAsync(Str(a, "message"));
                 return JsonSerializer.Serialize(new { hash = ver.Hash, branch = ver.Branch }, Json);
+            case "screenshot":
+                var pages = a["pages"]?.Deserialize<List<ShotPage>>(Json);
+                var shot = await work.ShotAsync(pages, ct);
+                return shot.Ok ? "ok: " + string.Join(", ", shot.Files) + $" (run {shot.Id})" : "failed: " + shot.Error;
             case "kit_lookup": return work.KitLookup(Str(a, "part"));
             case "rule_lookup": return work.RuleLookup(Str(a, "id"));
             default:
@@ -188,6 +192,15 @@ public static class Mcp
             Schema(new JsonObject { ["full"] = Prop("boolean", "true: the full check, with the walkthrough (without --quick)") })),
         Tool("version_save", $"Save the work as a version: commit everything in the project on this session's own branch (never main or dev; never pushes). Gives {{hash, branch}}.",
             Schema(new JsonObject { ["message"] = Prop("string", $"one line, at most {BuildTools.MaxMessage} characters") }, "message")),
+        Tool("screenshot", "Make the pictures of the app you are building (375 and 1440 px, light and dark, made-up data) with the base's picture mode and show them on the page. Builds the app and starts a throwaway instance: it takes minutes; one run at a time. Gives the picture file names, or the error (cannot_run: no Chromium or Docker here).",
+            Schema(new JsonObject
+            {
+                ["pages"] = new JsonObject
+                {
+                    ["type"] = "array", ["minItems"] = 1, ["maxItems"] = ShotTools.MaxPages,
+                    ["items"] = Schema(new JsonObject { ["name"] = Prop("string", $"kebab-case, up to {ShotTools.MaxName} characters"), ["path"] = Prop("string", $"the page, starts with /, up to {ShotTools.MaxPath} characters") }, "name", "path"),
+                },
+            }, "pages")),
         Tool("kit_lookup", "Look up a part of the base kit (a component such as Chips): its lines in the guide contents and its summary comment. Read-only.",
             Schema(new JsonObject { ["part"] = Prop("string", "the part's name, letters only") }, "part")),
         Tool("rule_lookup", "Look up one rule of the base by its number: its line in the index and its paragraph. Read-only.",

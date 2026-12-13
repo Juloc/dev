@@ -10,7 +10,7 @@ public sealed record PlanStep(string Id, string Title, string State, string Note
 public sealed record Question(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode);
 public sealed record OpenQuestion(string Id, string Text, IReadOnlyList<string> Choices, string? Recommended, string Mode, string Asked);
 public sealed record LiveLine(string Text, string? Time);
-public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions);
+public sealed record WorkView(IReadOnlyList<PlanStep> Plan, LiveLine Live, IReadOnlyList<OpenQuestion> Questions, IReadOnlyList<CheckRun> Checks, IReadOnlyList<VersionInfo> Versions, IReadOnlyList<ShotRun> Shots);
 public sealed record AnswerItem(string Id, string Answer);
 public sealed record AskResult(bool TimedOut, IReadOnlyList<AnswerItem> Answers);
 public sealed record AnswerRequest(string? QuestionId, string? Choice, string? Text);
@@ -22,6 +22,8 @@ public sealed record AnswerRequest(string? QuestionId, string? Choice, string? T
 public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, TimeProvider clock, BuildContext? build = null)
 {
     public const int MaxChecks = 20, MaxVersions = 50;
+    readonly List<ShotRun> _shots = [];
+    readonly ShotTools _shotTools = new(build?.Shots ?? new ShotSettings(), stateDir, clock);
     readonly SemaphoreSlim _checkGate = new(1, 1);
     readonly List<CheckRun> _checks = [];
     readonly List<VersionInfo> _versions = [];
@@ -114,7 +116,7 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         lock (_gate)
             return new WorkView([.. _plan], _live,
                 [.. _open.Values.OrderBy(v => v.Asked, StringComparer.Ordinal).Select(v => new OpenQuestion(v.Q.Id, v.Q.Text, v.Q.Choices, v.Q.Recommended, v.Q.Mode, v.Asked))],
-                [.. _checks], [.. _versions]);
+                [.. _checks], [.. _versions], [.. _shots]);
     }
 
     BuildContext Build() => build ?? throw new ApiException(409, "no_project", "this session has no project folder");
@@ -141,6 +143,17 @@ public sealed class SessionWork(Guid id, string stateDir, TimeSpan askTimeout, T
         lock (_gate) { _versions.Add(v); if (_versions.Count > MaxVersions) _versions.RemoveAt(0); }
         Emit("Werkstatt.version", $"{v.Hash} {v.Message}");
         return v;
+    }
+
+
+    /// <summary>screenshot: the pictures of the app (375 and 1440 px, light and dark) through the base's picture mode; one run at a time. The last 10 runs are kept and written as the event Werkstatt.shots.</summary>
+    public async Task<ShotRun> ShotAsync(IReadOnlyList<ShotPage>? pages, CancellationToken ct)
+    {
+        var b = Build();
+        var run = await _shotTools.Take(id, b.ProjectDir, pages ?? [], ct);
+        lock (_gate) { _shots.Add(run); if (_shots.Count > ShotTools.MaxRuns) _shots.RemoveAt(0); }
+        Emit("Werkstatt.shots", run.Ok ? $"{run.Files.Count} pictures" : "no pictures: " + run.Error!.Split('\n')[0]);
+        return run;
     }
 
     public string RuleLookup(string? ruleId) => Lookups.Rule(Build().ProjectDir, ruleId);
