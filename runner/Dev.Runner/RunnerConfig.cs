@@ -11,10 +11,18 @@ public sealed record RunnerConfig(
     string? TmuxSocket = null,
     int MaxSessions = 8,
     TimeSpan? AskTimeout = null,
-    string? SkillsDir = null)
+    string? SkillsDir = null,
+    string? AnthropicKeyFile = null,
+    decimal SdkBudgetUsd = 5m,
+    string? SdkDirectory = null,
+    string NodeBinary = "node",
+    string TmuxBinary = "tmux")
 {
     /// <summary>How long the tool ask waits for the owner (RUNNER_ASK_TIMEOUT_MINUTES, default 30).</summary>
     public TimeSpan AskWait => AskTimeout ?? TimeSpan.FromMinutes(30);
+
+    /// <summary>The folder with werkstatt-sdk.mjs and its node_modules (RUNNER_SDK_DIR, default: engine-sdk/ beside the program).</summary>
+    public string SdkDir => SdkDirectory ?? Path.Combine(AppContext.BaseDirectory, "engine-sdk");
 
     public static RunnerConfig FromEnvironment(Func<string, string?> get)
     {
@@ -34,6 +42,14 @@ public sealed record RunnerConfig(
             AskTimeout: get("RUNNER_ASK_TIMEOUT_MINUTES") is { Length: > 0 } m
                 ? int.TryParse(m, out var min) && min is >= 1 and <= 720 ? TimeSpan.FromMinutes(min) : throw new InvalidOperationException("RUNNER_ASK_TIMEOUT_MINUTES must be 1 to 720")
                 : null,
-            SkillsDir: get("RUNNER_SKILLS") is { Length: > 0 } k ? Path.GetFullPath(k) : null);
+            SkillsDir: get("RUNNER_SKILLS") is { Length: > 0 } k ? Path.GetFullPath(k) : null,
+            AnthropicKeyFile: get("RUNNER_ANTHROPIC_KEY_FILE") is { Length: > 0 } kf ? Path.GetFullPath(kf) : null,
+            SdkBudgetUsd: get("RUNNER_SDK_BUDGET_USD") is { Length: > 0 } b
+                ? decimal.TryParse(b, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var usd) && usd > 0 && usd <= Validation.MaxBudgetUsd
+                    ? usd : throw new InvalidOperationException($"RUNNER_SDK_BUDGET_USD must be above 0 and at most {Validation.MaxBudgetUsd}")
+                : 5m,
+            SdkDirectory: get("RUNNER_SDK_DIR") is { Length: > 0 } sd ? Path.GetFullPath(sd) : null,
+            NodeBinary: get("RUNNER_NODE") is { Length: > 0 } nb ? nb : "node",
+            TmuxBinary: get("RUNNER_TMUX") is { Length: > 0 } tb ? tb : "tmux");
     }
 }

@@ -15,6 +15,10 @@ A small program in the Dev Linux (`runner/Dev.Runner`, .NET 10, no package) that
 | `RUNNER_TMUX_SOCKET` | optional: own tmux server (`tmux -L`), used by the tests |
 | `RUNNER_ASK_TIMEOUT_MINUTES` | how long the tool `ask` waits for the owner, 1 to 720 (default 30) |
 | `RUNNER_SKILLS` | folder of the skills handed to sessions (default: `skills/` beside the program, built from `runner/skills/`) |
+| `RUNNER_ANTHROPIC_KEY_FILE` | path of the file with the Anthropic API key; it must be a plain file with mode 600, else the SDK account is not offered (see "Second engine") |
+| `RUNNER_SDK_BUDGET_USD` | budget in USD of one SDK session, above 0 and at most 1000 (default 5) |
+| `RUNNER_SDK_DIR` | folder with `werkstatt-sdk.mjs` and its `node_modules` (default: `engine-sdk/` beside the program) |
+| `RUNNER_NODE`, `RUNNER_TMUX` | paths of `node` and `tmux` (default: found on PATH; tests use stand-ins) |
 
 ## API (HTTP, JSON, `Authorization: Bearer <key>` on every request)
 
@@ -46,6 +50,17 @@ The endpoint is JSON-RPC 2.0 over streamable HTTP, written by hand (one POST, on
 At most 20 questions are open per session. The state is kept in memory per session; each change is also one event in the event file (`Werkstatt.plan`, `.step`, `.progress`, `.ask`, `.answer`), so the page's event list shows it. `Werkstatt.ask` makes the session state `waiting`, `Werkstatt.answer` `running`.
 
 Security of the endpoint: only a loopback peer (else 403); the token is 32 random bytes per session, made at start, written only into that session's config file and never logged or put into an event; the runner keeps its SHA-256 and compares in constant time (as for the key). A missing, wrong or other session's token, an unknown session and a stopped session all give a bare 401. After a restart of the runner the tokens of running sessions are read from their config files again. The runner key does not open `/mcp`, and a session token does not open `/v1`. Body at most 64 KiB.
+
+## Second engine: the Claude Agent SDK (`runner/engine-sdk/`)
+
+The list of accounts has one more entry, `api-guthaben`, **only while the key file is usable**. A session started with it runs `node werkstatt-sdk.mjs <job.json>` in tmux (same project folder, same MCP config and token, same skills, same events) instead of `claude`; it is billed to the API credit. Stop works the same way (kill the tmux session). The prompt is required; `model` is optional in the start request (a `claude-...` name, default `claude-sonnet-5-5`, C-20). Package: `@anthropic-ai/claude-agent-sdk`, pinned exactly to 0.3.346 (DECISIONS 22). Install it where the runner runs: `npm ci` in the SDK folder (the lock file is part of the repository).
+
+- **Key file:** the owner makes it once, in the Dev Linux: put the key in a file, `chmod 600` it, set `RUNNER_ANTHROPIC_KEY_FILE`. Missing, empty or any other mode: the account is not offered and a start gives `invalid_account`. The runner never reads the key. The job file holds only the file's path; `werkstatt-sdk.mjs` reads the key itself, checks the mode again, keeps it in memory and hands it to the SDK's process as `ANTHROPIC_API_KEY` in its environment (never on a command line, so not in tmux's arguments or `ps`). Every text the script posts has the key cut out. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` asks Claude Code to keep credentials out of the tools' environment.
+- **Job file:** `state/sdk/<uuid>.json` (mode 600, deleted at stop): prompt, project folder (checked to lie under the projects root), model, paths of the MCP config, skills and key file, budget, hook address (must be loopback). The script checks all of it again.
+- **Budget:** `RUNNER_SDK_BUDGET_USD` per session, given to the SDK as `maxBudgetUsd` and checked by the script against `total_cost_usd` of every result; when reached the script closes the query and posts `Stop` and `SessionEnd` with the reason "stopped: the budget of N USD is reached". The cost is an estimate of the SDK, not a bill.
+- **Events:** the script posts the hook JSON (tool use, notification, stop with `last_assistant_message`, end with `reason`) to `POST /hook/<uuid>` (loopback only, the session's MCP token, body up to 64 KiB, answers 204); the runner turns it into the same event lines as the `claude` hooks.
+- **Tools without a question:** `mcp__werkstatt`, Read, Glob, Grep, Edit, Write, Bash; nobody can answer a question in this engine, anything else is refused.
+- **Not checked:** no real key and no real SDK run (the tests use stubs: `engine-sdk/run-tests.sh` for the script, in a node container; `SdkEngineTests` for the runner). Open: whether a tool the agent runs can still read the key from the environment of the SDK's process (a printed key is cut from events, but not stopped), whether Claude Code in the SDK finds the skills through `additionalDirectories`, and the model name `claude-sonnet-5-5` against the live API.
 
 ## Hooks and state
 

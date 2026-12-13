@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- the skills the runner hands to its sessions (skills/<name>/SKILL.md) -->
     <Content Include="..\skills\**\*" Link="skills\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the SDK engine (docs/RUNNER.md): the script and its pinned package list; node_modules comes from "npm ci" in the folder -->
+    <Content Include="..\engine-sdk\werkstatt-sdk.mjs;..\engine-sdk\package.json;..\engine-sdk\package-lock.json" Link="engine-sdk\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
