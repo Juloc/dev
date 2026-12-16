@@ -25,7 +25,7 @@ public static class ToolPaths
 /// stream, written by hand, the same methods, shapes and protocol versions as the door of the <c>ai</c> app and of JulOS (<see cref="Versions"/>): <c>initialize</c>, <c>notifications/initialized</c> (and any message without an id: only accepted, 202),
 /// <c>ping</c>, <c>tools/list</c> and <c>tools/call</c>; a batch (a JSON array) is refused with 400, any other method is the JSON-RPC error <c>-32601</c>.
 /// <para>
-/// There are two ways in, both a bearer, and the session cookie is never read here and nothing under this path reads one (SEC-07: a web page can never make a browser call this door). <b>Without</b> the header <see cref="ToolPaths.StatementHeader"/>
+/// There are two ways in, both a bearer (a third, the hub's statement alone without any bearer, is in <see cref="ReadCallerAsync"/>), and the session cookie is never read here and nothing under this path reads one (SEC-07: a web page can never make a browser call this door). <b>Without</b> the header <see cref="ToolPaths.StatementHeader"/>
 /// the bearer is an access token (<see cref="TokenCallerReader"/>): the token's own person, never anyone else; a bearer that is the connect key of an app is refused (<c>statement_required</c>), because a connected app is never a person by itself. <b>With</b> the header, the bearer must be
 /// the connect key of an app that holds the scope <c>tools</c> and the header the hub's signed statement for exactly this call (<see cref="HubStatementReader"/>, <see cref="HubTokens.ValidateStatementAsync"/>): the call then runs as the one person the statement names
 /// (<see cref="HubCallerReader"/>, <see cref="Via.Hub"/>). An access token with the header is refused as a wrong key. <see cref="ReadCallerAsync"/> is the one place that turns a request into a person or a pending statement. A request with an <c>Origin</c> that is not this host
@@ -110,7 +110,16 @@ internal static class ToolDoor
         var key = ConnectedApps.BearerOf(ctx.Request);
         if (statements.Count > 0)
         {
-            if (key is null) return new(EntryKind.Missing);
+            if (key is null)
+            {
+                // the statement alone (the owner's one-click order, decision of 14 Dec): the same checks without a key; any failure is the 401 a missing key always was (the word goes to the log only)
+                if (statements.Count != 1) return new(EntryKind.Missing);
+                var aloneReader = sp.GetRequiredService<HubStatementReader>();
+                var alone = await aloneReader.ReadAloneAsync(statements[0]!, scope.Client.Address, ct);
+                if (alone.Statement is { } only) return new(EntryKind.Hub, Hub: only);
+                if (aloneReader.LogDue(scope.Client.Address)) sp.GetRequiredService<ILoggerFactory>().CreateLogger("Base.Web.ToolDoor").LogWarning("A statement of the hub without a key was refused ({Reason}); logged once a minute per address.", alone.Failure);
+                return alone.Failure == HubStatementReader.LockedWord ? new(EntryKind.Locked, Wait: aloneReader.WaitSeconds(scope.Client.Address)) : new(EntryKind.Missing);
+            }
             if (statements.Count != 1) return new(EntryKind.InvalidStatement, Reason: "malformed");
             var read = await sp.GetRequiredService<HubStatementReader>().ReadAsync(key, statements[0]!, scope.Client.Address, ct);
             if (read.Statement is { } st && read.App is { } app) return new(EntryKind.Hub, Hub: st, App: app);
@@ -167,8 +176,8 @@ internal static class ToolDoor
             case ReplayOutcome.Full: return (null, null, "busy", true);
         }
         // 7: the person
-        var caller = await HubCallerReader.ReadAsync(scope.Sql, st.Sub, entry.App!.Id, st.ClientName, st.Mode == ToolMode.Approved, ct);
-        return (caller, new ToolStatement(st.Mode, st.Args, st.ClientId, st.Jti, st.ExpiresAt + HubTokens.StatementSkew, st.StepUp, st.Chat, st.ChatEnds), null, false);
+        var caller = await HubCallerReader.ReadAsync(scope.Sql, st.Sub, entry.App?.Id ?? HubCallerReader.HubAiApp, st.ClientName, st.Mode == ToolMode.Approved, ct, entry.App is null ? sp.GetRequiredService<HubSettingsStore>().ActiveOrigin : null);
+        return (caller, new ToolStatement(st.Mode, st.Args, st.ClientId, st.Jti, st.ExpiresAt + HubTokens.StatementSkew, st.Card, st.Chat, st.ChatEnds), null, false);
     }
 
     /// <summary>
@@ -188,7 +197,7 @@ internal static class ToolDoor
         FreedMode? freed = null;
         if (tool.Op != Op.Read && tool.Danger == Danger.Routine && !caller.ReadOnly && mode == ToolMode.Freed)
             freed = await FreedToolStore.ModeAsync(scope.Sql, caller.UserId, tool.Name, ct);
-        var gate = ToolGate.Decide(caller, tool, mode, statement?.Fingerprint, actual, freed, statement?.StepUp ?? false);
+        var gate = ToolGate.Decide(caller, tool, mode, statement?.Fingerprint, actual, freed, statement?.Card ?? false);
         if (gate.Run) return (gate, null);
         JsonNode? preview = null;
         if (gate.WantsPreview && tool.Preview is { } binder && sp.GetRequiredService<Permissions>().Has(caller.Role, tool.PreviewPermission ?? ""))
@@ -197,6 +206,14 @@ internal static class ToolDoor
             catch (Exception e) when (e is not OperationCanceledException) { /* a preview that fails is left out: the refusal stands without it */ }
         }
         return (gate, new ToolRun(gate.Code, null, null, null, gate.Message, preview));
+    }
+
+    /// <summary>The answer of a call the person's switch refuses (<c>tools_off</c>, <see cref="ErrorKind.Forbidden"/>, decision 557): the text names the app and where to turn it on, in the person's language (German, else English).</summary>
+    private static ToolRun ToolsOff(IServiceProvider sp, Caller caller)
+    {
+        var set = sp.GetRequiredService<Base.Ui.TextCatalog>().For(caller.Language == "de" ? "de" : "en");
+        var message = System.Net.WebUtility.HtmlDecode(System.Text.Encoding.UTF8.GetString(set.Get("err.tools_off"))).Replace("{app}", sp.GetRequiredService<BaseAppOptions>().Name, StringComparison.Ordinal);
+        return new ToolRun("tools_off", null, Base.Core.Error.Forbidden("tools_off", message), null, message);
     }
 
     /// <summary>The code of the error a write returns when its statement was used before (the door answers it as a refused statement, <c>replay</c>).</summary>
@@ -267,7 +284,7 @@ internal static class ToolDoor
         Caller? caller = entry.Caller;
         string limitKey;
         if (entry.Kind == EntryKind.Hub)
-            limitKey = "hub:" + entry.App!.Id.ToString("N") + ":" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(entry.Hub!.Sub)))[..16];
+            limitKey = "hub:" + (entry.App?.Id ?? HubCallerReader.HubAiApp).ToString("N") + ":" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(entry.Hub!.Sub)))[..16];
         else { scope.UseCaller(caller!); limitKey = caller!.SessionId.ToString("N"); }
 
         if (!sp.GetRequiredService<RateLimit>().Allow("tool-door", limitKey, options.CallsPerMinute, out var retry))
@@ -416,11 +433,16 @@ internal static class ToolDoor
         GateOutcome gate = default;
         ToolRun? refused = null;
         var allowed = sp.GetRequiredService<Permissions>().Has(caller.Role, tool.Permission);
+        // the person's switch "The AI may use my tools" (decision 557): off, a call that came through a token or the hub is refused before anything runs; the list stays, a browser page is never asked
+        ToolRun? off = null;
+        if (allowed && (caller.Via is Via.Token or Via.Hub) && !AiToolsSwitch.IsOn(caller.AiTools, sp.GetRequiredService<BaseAppOptions>().AiToolsOffByDefault)) off = ToolsOff(sp, caller);
         // the arguments are one thing before anything else is done with them, in every mode (decision 352): no name twice (also in another case, at any depth), no name the tool does not take
         var badArguments = allowed ? ToolArgs.Refusal(arguments, tool.ArgumentNames) : null;
-        if (allowed && badArguments is null) (gate, refused) = await GateAsync(sp, scope, caller, tool, statement, arguments, ct);
+        if (allowed && off is null && badArguments is null) (gate, refused) = await GateAsync(sp, scope, caller, tool, statement, arguments, ct);
         if (!allowed)
             run = new ToolRun("forbidden", null, null, null, "The person this access token belongs to is not allowed to use this tool.");
+        else if (off is { } switchedOff)
+            run = switchedOff;
         else if (badArguments is not null)
             run = new ToolRun("invalid_arguments", null, null, null, badArguments);
         else if (refused is { } no)
@@ -483,8 +505,18 @@ internal static class ToolDoor
             if (note is not null) { w.WriteStartObject(); w.WriteString("type", "text"); w.WriteString("text", note); w.WriteEndObject(); }
             w.WriteEndArray();
             w.WriteBoolean("isError", !run.Ok);
+            WriteMeta(w, tool.Transient);
             w.WriteEndObject();
         });
+    }
+
+    /// <summary>The <c>_meta</c> of a result: <c>"transient": true</c> for a tool whose answer is only for the moment (<see cref="ServiceInfo.Transient"/>), so a client keeps only the name, the state and a short line; nothing for any other tool.</summary>
+    internal static void WriteMeta(Utf8JsonWriter w, bool transient)
+    {
+        if (!transient) return;
+        w.WriteStartObject("_meta");
+        w.WriteBoolean("transient", true);
+        w.WriteEndObject();
     }
 
     /// <summary>What the call asked of the database, in the header the pages use (the walkthrough and the tests read it; the door is counted like a service endpoint).</summary>

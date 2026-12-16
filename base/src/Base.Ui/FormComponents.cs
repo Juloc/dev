@@ -15,7 +15,7 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
     public string? Id { get; init; }
 
     /// <summary>
-    /// The purpose of the dangerous step this form posts to (the <c>StepUp</c> of its service): then the button of the form IS the confirmation of that step (decision 465, AUTH-15) and the person presses once. The button must name the action ("Install") and the page
+    /// The purpose of the critical step this form posts to (the <c>StepUp</c> of its service): then the button of the form IS the confirmation of that step (decision 465, AUTH-15) and the person presses once. A form that does not say so is answered with "Really?" on the same page (decision 762, <see cref="ReallyStep"/>). The button must name the action ("Install") and the page
     /// must show what it does (the words <c>stepup.for.&lt;purpose&gt;</c> or the page's own question). It counts only for a service that declares this very purpose, for a person's session, with the form token and the own origin; never for another purpose.
     /// </summary>
     public string? Confirms { get; init; }
@@ -23,8 +23,12 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
     /// <summary>A form that only asks (a search, a filter): method get, no token, and what is typed lands in the address.</summary>
     public bool Get { get; init; }
 
+    /// <summary>The names of the parts of the page this form swaps in place after it posts in the background (decision 731, <see cref="Swap"/>). Null: a plain form. Not for a form that only asks (<see cref="Get"/>).</summary>
+    public IReadOnlyList<string>? SwapParts { get; init; }
+
     public void Write(ref Html h)
     {
+        var swap = !Get && Swap.Open(ref h, SwapParts);
         Begin(ref h, action, Layout, Id, Get);
         if (!Get && Confirms is { } purpose) WriteConfirms(ref h, purpose);
         // a form with an id says which form it is in its post, so a page of several forms knows which one was sent and the others keep their own values (FormState)
@@ -36,6 +40,7 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
         foreach (var child in children) child.Write(ref h);
         h.FormId = outer;
         h.Close(Tag.Form);
+        if (swap) h.Close(Tag.BSwap);
     }
 
     /// <summary>The hidden field that names the purpose of the step the form posts to, so its button is the step's confirmation (decision 465). For a small form written straight into the writer (a row's button).</summary>
@@ -45,12 +50,13 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
     }
 
     /// <summary>Opens a form and writes its hidden token. For a component that writes its own markup (a button of a row): it closes the form itself.</summary>
-    internal static void Begin(ref Html h, string action, string layout, string? id = null, bool get = false, bool dialog = false)
+    internal static void Begin(ref Html h, string action, string layout, string? id = null, bool get = false, bool dialog = false, bool newTab = false)
     {
         h.Open(Tag.Form); if (layout.Length > 0) h.Class(layout);
         if (id is not null) h.Set(Attr.Id, id);
         h.Set(Attr.Method, get ? "get" : "post"); h.Set(Attr.Action, action);
         if (dialog) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
+        if (newTab) h.NewTab();
         if (!get && h.FormToken is { } token) Token(ref h, token);
     }
 
@@ -86,13 +92,15 @@ public enum ControlKind { Text, Multiline, Password, Number, Date, Search, Month
 public sealed class FormControl : IComponent
 {
     private static readonly Attr PwControls = Attr.Of("aria-controls");
-    private readonly string _name, _labelKey, _id, _start;
+    private readonly string _name, _labelKey, _start;
+    private string _id;
     private readonly FormState _state;
     private readonly ControlKind _kind;
     private int _maxLength;
     private bool _labelHidden, _required, _echo = true, _raw, _autofocus, _reveal;
     private string? _placeholderKey, _autocomplete, _inputmode, _class, _capitalize, _hintKey, _min, _max, _pattern;
     private (string Name, string Value)[]? _hintWords, _placeholderWords;
+    private IReadOnlyList<string>? _suggestions;
 
     /// <param name="name">The name of the field in the post.</param>
     /// <param name="labelKey">The text key of the label.</param>
@@ -101,7 +109,6 @@ public sealed class FormControl : IComponent
     /// <param name="start">The value shown when nothing was entered yet.</param>
     public FormControl(string name, string labelKey, FormState state, ControlKind kind = ControlKind.Text, int maxLength = 0, string start = "")
     {
-        if (kind == ControlKind.Password && state.IsKept(name)) throw new InvalidOperationException($"The field '{name}' is a password and cannot be kept across a step-up (KeepOnStepUp).");
         _name = name;
         _labelKey = labelKey;
         _state = state;
@@ -110,6 +117,9 @@ public sealed class FormControl : IComponent
         _start = start;
         _id = "f-" + name;
     }
+
+    /// <summary>The id of the input, when two forms of one page have a field of the same name (both would be <c>f-name</c>, and a label would name the wrong input). Also the id the hint and the error refer to.</summary>
+    public FormControl Id(string id) { _id = id; return this; }
 
     /// <summary>
     /// The label is only for screen readers and the field shows it as its placeholder (FORM-01 as the door has always done it); <paramref name="placeholderKey"/> names a longer
@@ -160,6 +170,17 @@ public sealed class FormControl : IComponent
     public FormControl Required() { _required = true; return this; }
 
     /// <summary>
+    /// Values the person may pick or ignore, offered by the browser while typing (a <c>datalist</c> with the id <c>&lt;control id&gt;-list</c>, tied by <c>list</c>); only for a text field. The values are written as attribute values, so
+    /// they are encoded and never markup (SEC-05); an empty list writes nothing. Two forms with a field of one name give each its own <see cref="Id"/>, so their lists differ.
+    /// </summary>
+    public FormControl Suggestions(IReadOnlyList<string> values)
+    {
+        if (_kind != ControlKind.Text) throw new InvalidOperationException($"The field '{_name}' is not a text field: only a text field has suggestions.");
+        _suggestions = values;
+        return this;
+    }
+
+    /// <summary>
     /// A password field with an eye at its end that shows what was typed. The eye is a plain button; the script of the kit turns the field to text and back, so without script there is no eye (the style hides it until the kit's script has
     /// marked it) and the field is the plain password field. Only for a password.
     /// </summary>
@@ -175,14 +196,12 @@ public sealed class FormControl : IComponent
     /// <summary>The value is never written back into the page, even when the form is shown again (a password, a code: they must be typed anew).</summary>
     public FormControl NoEcho()
     {
-        if (_state.IsKept(_name)) throw new InvalidOperationException($"The field '{_name}' shows no value (NoEcho) and cannot be kept across a step-up (KeepOnStepUp).");
         _echo = false;
         return this;
     }
 
     public void Write(ref Html h)
     {
-        if (_state.IsKept(_name) && (_kind == ControlKind.Password || !_echo)) throw new InvalidOperationException($"The field '{_name}' cannot be kept across a step-up (KeepOnStepUp): it is a password or shows no value.");
         var error = _state.Error(_name);
         var value = _echo ? _state.ValueIn(h.FormId, _name, _start) : "";
         FieldFrame.Begin(ref h, error);
@@ -206,8 +225,15 @@ public sealed class FormControl : IComponent
             h.Set(Attr.Value, value);
             if (_min is not null) h.Set(Attr.Min, _min);
             if (_max is not null) h.Set(Attr.Max, _max);
+            if (_suggestions is { Count: > 0 }) h.Set(Attr.List, _id + "-list");
             Common(ref h, error, focus);
             h.Close(Tag.Input);
+            if (_suggestions is { Count: > 0 })
+            {
+                h.Open(Tag.Datalist); h.Set(Attr.Id, _id + "-list");
+                foreach (var v in _suggestions) { h.Open(Tag.Option); h.Set(Attr.Value, v); h.Close(Tag.Option); }
+                h.Close(Tag.Datalist);
+            }
             if (_kind == ControlKind.Search) h.Close(Tag.Div);
             if (_reveal)
             {
@@ -281,9 +307,11 @@ internal static class FieldFrame
 
 /// <summary>
 /// An option of a choice: the value that is posted and the key of its text. <paramref name="Text"/> is for a choice whose words are not a text of the base but of the app or of the data (the name of a role, written in the
-/// language of the page by the caller): it is written, encoded, in place of the key.
+/// language of the page by the caller): it is written, encoded, in place of the key. <paramref name="Sub"/>, <paramref name="Badge"/> and <paramref name="Group"/> are words of the data (written encoded) that only a
+/// <see cref="FormSelect"/> with <c>Dropdown</c> or <c>Search</c> shows: a second line under the label, a quiet tag at the right, and the header of the group the option stands in (options with the same group
+/// next to each other form one group).
 /// </summary>
-public readonly record struct Choice(string Value, string TextKey, string? IconName = null, string? Text = null);
+public readonly record struct Choice(string Value, string TextKey, string? IconName = null, string? Text = null, string? Sub = null, string? Badge = null, string? Group = null);
 
 /// <summary>
 /// A choice in the look of <c>.select</c> (FORM-01: label above, hint, error in words). It is a native <c>select</c>, so the browser's own list opens and it works without script. With
@@ -293,7 +321,7 @@ public readonly record struct Choice(string Value, string TextKey, string? IconN
 /// </summary>
 public sealed class FormSelect(string name, string labelKey, FormState state, Choice[] choices, string start = "") : IComponent
 {
-    private static readonly Attr DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"), DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing");
+    private static readonly Attr DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"), DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing"), DataSub = Attr.Data("sub"), DataBadge = Attr.Data("badge");
 
     private string? _hintKey;
     private (string Name, string Value)[]? _hintWords;
@@ -330,12 +358,22 @@ public sealed class FormSelect(string name, string labelKey, FormState state, Ch
         h.Open(Tag.Select); h.Class("select"u8); h.Set(Attr.Id, id); h.Set(Attr.NameOf, name);
         if (error is not null && state.ClaimFocus()) h.Flag(Attr.Autofocus);
         FieldFrame.Described(ref h, id, _hintKey, error);
+        string? group = null;
         foreach (var c in choices)
         {
+            if (c.Group != group)
+            {
+                if (group is not null) h.Close(Tag.Optgroup);
+                group = c.Group;
+                if (group is not null) { h.Open(Tag.Optgroup); h.Set(Attr.Label, group); }
+            }
             h.Open(Tag.Option); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Selected);
+            if (c.Sub is not null) h.Set(DataSub, c.Sub);
+            if (c.Badge is not null) h.Set(DataBadge, c.Badge);
             if (c.Text is not null) h.Text(c.Text); else h.T(c.TextKey);
             h.Close(Tag.Option);
         }
+        if (group is not null) h.Close(Tag.Optgroup);
         h.Close(Tag.Select);
         if (scripted) h.Close(Tag.BDropdown);
         FieldFrame.End(ref h, id, _hintKey, error, _hintWords);
@@ -365,6 +403,9 @@ public sealed class FormCheck(string name, string labelKey, FormState state, boo
 /// <summary>A switch with its text and an optional hint (<c>switchField()</c> of 0.x): a real check box that posts <c>1</c> when on.</summary>
 public sealed class FormSwitch(string name, string labelKey, FormState state, bool start = false, string? hintKey = null) : IComponent
 {
+    /// <summary>Words of the page for the places of the label (<c>{app}</c> in the text); null: the label has none.</summary>
+    public (string Name, string Value)[]? Words { get; init; }
+
     public void Write(ref Html h)
     {
         var on = state.Owns(h.FormId) ? state.ValueIn(h.FormId, name) == "1" : start;
@@ -372,7 +413,7 @@ public sealed class FormSwitch(string name, string labelKey, FormState state, bo
         h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.Role, "switch"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, "1"); if (on) h.Flag(Attr.Checked);
         h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("switch-text"u8);
-        h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
+        h.Open(Tag.Span); if (Words is { } words) h.T(labelKey, words); else h.T(labelKey); h.Close(Tag.Span);
         if (hintKey is not null) { h.Open(Tag.Span); h.Class("field-hint"u8); h.T(hintKey); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.Label);
@@ -454,11 +495,13 @@ internal static class ButtonLook
         if (iconOnly) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
     }
 
-    public static void Inside(ref Html h, string labelKey, string? icon, bool iconOnly, (string Name, string Value)[]? words = null)
+    public static void Inside(ref Html h, string labelKey, string? icon, bool iconOnly, (string Name, string Value)[]? words = null, bool slot = false)
     {
         if (icon is not null) Icon.Write(ref h, icon);
         if (iconOnly) return;
+        if (slot) { h.Open(Tag.Span); h.Class("act-label"u8); }
         if (words is null) h.T(labelKey); else h.T(labelKey, words);
+        if (slot) h.Close(Tag.Span);
     }
 }
 
@@ -489,9 +532,15 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
     public string? Name { get; init; }
     public string? Value { get; init; }
 
-    public void Write(ref Html h)
+    internal ButtonKind Kind => kind;
+    internal string LabelKey => labelKey;
+
+    public void Write(ref Html h) => WriteSlot(ref h, IconOnly, null);
+
+    /// <summary>The button as the top bar and the selection bar write it (<see cref="PageActions"/>): <paramref name="extra"/> is a class; with <paramref name="slot"/> the label stays in a span the stylesheet shows on a computer and hides on a phone (the label is still the button's name for a screen reader).</summary>
+    internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false)
     {
-        h.Open(Tag.Button); ButtonLook.Classes(ref h, kind, IconOnly, Wide);
+        h.Open(Tag.Button); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra);
         h.Set(Attr.Type, "submit");
         if (FormId is not null) h.Set(Attr.FormId, FormId);
         if (FormAction is not null)
@@ -500,8 +549,8 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
             h.Set(Attr.FormAction, FormAction);
         }
         if (Name is not null) { h.Set(Attr.NameOf, Name); h.Set(Attr.Value, Value ?? ""); }
-        ButtonLook.Content(ref h, labelKey, IconName, IconOnly);
-        ButtonLook.Inside(ref h, labelKey, IconName, IconOnly, Words);
+        ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
+        ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);
         h.Close(Tag.Button);
     }
 }
@@ -515,40 +564,55 @@ public sealed class Hint : IComponent
     private readonly string? _key;
     private readonly (string Name, int Value)[] _values = [];
     private readonly HintAction? _action;
+    private readonly string? _name;
 
     public Hint(string? key) => _key = key;
 
     /// <summary>A hint with whole numbers in its text (<c>{changed}</c>, <c>{kept}</c>) and, perhaps, one link of the own server ("Undo"); see <see cref="HintCookie"/>.</summary>
-    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; }
+    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; _name = data.Name; }
 
     /// <summary>The hint the cookie carried (checked by <see cref="HintCookie.Decode"/>); none for null.</summary>
     public static Hint Of(HintData? data) => data is null ? new Hint((string?)null) : new Hint(data);
 
-    // the cookie is the browser's: a text whose places the values do not fill is not written (a tampered cookie must not fail the page)
-    private bool Fills(in Html h)
+    // the cookie is the browser's: a text whose places the values do not fill is not written (a tampered cookie must not fail the page); {name} is filled only by a name the page asked for (decision 571)
+    private bool Fills(in Html h, string key, bool name)
     {
-        var rest = h.Texts.Get(_key!).AsSpan();
+        var rest = h.Texts.Get(key).AsSpan();
         while (!rest.IsEmpty)
         {
             var open = rest.IndexOf((byte)'{');
             var close = open < 0 ? -1 : rest[open..].IndexOf((byte)'}');
             if (open < 0 || close < 0) return true;
-            var name = System.Text.Encoding.ASCII.GetString(rest.Slice(open + 1, close - 1));
-            if (!_values.Any(v => v.Name == name)) return false;
+            var place = System.Text.Encoding.ASCII.GetString(rest.Slice(open + 1, close - 1));
+            if (!(name && place == HintNames.Place) && !_values.Any(v => v.Name == place)) return false;
             rest = rest[(open + close + 1)..];
         }
         return true;
     }
 
+    // the numbers and the name for one text: the name is written as text, so it is escaped (SEC-05)
+    private static (string Name, string Value)[] WordsOf((string Name, int Value)[] values, string name) =>
+        [(HintNames.Place, name), .. values.Select(v => (v.Name, v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+
     public void Write(ref Html h)
     {
-        if (_key is null || !h.Texts.Has(_key) || !Fills(h)) return;
+        if (_key is null || !h.Texts.Has(_key)) return;
+        // a text with {name} shows the name when the page got one; else the text "<key>.plain" (decision 571), and none of them means nothing is written
+        var key = _key;
+        var named = _name is not null && Fills(h, key, true);
+        if (!named && !Fills(h, key, false))
+        {
+            key = _key + HintNames.PlainSuffix;
+            if (!h.Texts.Has(key) || !Fills(h, key, false)) return;
+        }
         var action = _action is { } a && h.Texts.Has(a.LabelKey) && RequestChecks.IsLocalPath(a.Href) ? a : (HintAction?)null;
         // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css; later when it has a link)
         h.Open(Tag.Div); h.Class("toasts"u8); h.Set(Attr.Role, "region"); h.Set(Attr.AriaLive, "polite"); h.AttrT(Attr.AriaLabel, "toast.region");
         h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, "status");
         h.Open(Tag.Span); h.Class("toast-text"u8);
-        if (_values.Length > 0) h.T(_key, _values); else h.T(_key);
+        if (named) h.T(key, WordsOf(_values, _name!));
+        else if (_values.Length > 0) h.T(key, _values);
+        else h.T(key);
         h.Close(Tag.Span);
         if (action is { } link) Toast.WriteAction(ref h, link);
         h.Close(Tag.Div);

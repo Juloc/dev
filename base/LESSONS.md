@@ -20,6 +20,10 @@ A lesson that keeps coming back becomes a rule.
 - **A cookie with `SameSite=Strict` does not work in a frame of another site.** *Prevents it:* the hub shows an app in its window only when both are the same site.
 
 - **Plain http was allowed for a name, not for its address** (0.5.0, found by school-notes). A name without a dot counted as a service of the own stack, but it can resolve through the search domain to a public address. *Prevents it:* the connection checks the resolved address (http only to this machine or a private network, never metadata, wrapped IPv4 unwrapped first), with an end-to-end test that resolves names to chosen addresses.
+- **An app ran out of database connections (14 December).** Npgsql's default pool is 100 connections, but the app's database role was limited to 6, so a request waited on its own second connection. Now the installer sets the pool size from the role's limit, and the docker app's database page can change that limit. Prevents it: an app's pool is never larger than its role's limit.
+- **Every page load went through the service worker (14 December).** The worker handled each navigation itself, only to show the offline page, and starting it made each load slower. Now the worker turns on navigation preload and takes the preloaded answer first (decision 744). Pages are still never kept.
+- **A country rule in front of every route blocked an outside webhook (14 December).** Caddy's Germany-only rule stood before every route, and the webhook calls of a release service come from abroad, so a deploy got 403 for weeks. Now a route can exempt exactly one webhook path (POST only, the block list still applies). A new outside webhook needs this exemption, and a 403 on a deploy means: look at the country rule first.
+
 
 ## The look
 
@@ -54,3 +58,4 @@ A lesson that keeps coming back becomes a rule.
 
 - **Two test apps on 127.0.0.1 share their sign-in.** A cookie belongs to the host, not the port, so a builder signing in to its app on 127.0.0.1 signed the chief out of another on 127.0.0.1. Now a second look at the same time runs on `localhost:<port>`, which the browser keeps apart.
 - **A probe database died under a running app.** `probe_sweep` removes a probe whose labelled shell has ended, and a look app's database was started from a short shell. Now a database that must outlive its shell is started without the `base.probe` labels and removed by name afterwards.
+- **A red test was called a flake and a database test never ran (13 December).** What: a builder's start-app test failed in the quick check ("empty body"), was called a flake, and the later filtered `dotnet test` runs passed only because every database test is skipped without `BASE_TEST_DB`; the test asked for `/items`, which is no page. Why: a filtered run looks green while it skips. Now: a red test is a fault until shown otherwise, and a test that needs the database runs through `tools/check.sh --quick` (it starts one) or with `BASE_TEST_DB` set; "skipped" in the summary counts as not run.
