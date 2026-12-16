@@ -10,7 +10,7 @@ namespace Base.Web.Pages;
 /// that adds one while there is room. Only the person's own are in the list (the read names the owner); never a key or a credential id. Without an address of the app there are no passkeys to add and the card says what is missing; a person of the hub has
 /// none here, so the page does not draw the card at all. Everything but the ceremony works without script (PAGE-01).
 /// </summary>
-internal sealed class PasskeysCard(IReadOnlyList<PasskeyRow> passkeys, bool available) : IComponent
+internal sealed class PasskeysCard(IReadOnlyList<PasskeyRow> passkeys, bool available, bool installationPage = true) : IComponent
 {
     /// <summary>"Added 3 March · last used yesterday · synced": what makes one passkey tell from another.</summary>
     private sealed class Sub(PasskeyRow p) : IComponent
@@ -33,14 +33,14 @@ internal sealed class PasskeysCard(IReadOnlyList<PasskeyRow> passkeys, bool avai
                 new LinkButton($"/account/passkeys/{p.Id}/remove", "passkey.remove", ButtonKind.QuietDanger))) ) { Variant = ListVariant.Dense });
         else body.Add(new Muted("passkey.none"));
 
-        if (!available) body.Add(new Muted("passkey.no_address"));
+        if (!available) body.Add(new Muted(installationPage ? "passkey.no_address" : "passkey.no_address_plain"));
         else if (passkeys.Count >= PasskeyRules.MaxPerUser) body.Add(new Muted("passkey.full"));
         else
         {
-            body.Add(new Passkey(PasskeyMode.Add) { ConfirmUrl = $"{StepUpRule.ConfirmPath}?purpose=passkey.add&next=%2Faccount" });
+            body.Add(new Passkey(PasskeyMode.Add));
             body.Add(new Muted("passkey.hint"));
         }
-        new Card("passkey.title", [.. body]).Write(ref h);
+        new Card("passkey.title", [.. body]) { Id = "passkeys" }.Write(ref h);
     }
 }
 
@@ -74,7 +74,7 @@ internal sealed class PasskeyRenamePage(ReadPasskey read, RenamePasskey rename) 
 }
 
 /// <summary>
-/// The question before a passkey is removed: it is named, the button says what it does. Removing asks for a fresh proof first (AUTH-15: the service declares it; the pipeline leads to the confirm page and runs this post again afterwards), and ends the other
+/// The question before a passkey is removed: it is named, the button says what it does. Removing is a plain press of the button of this question (AUTH-17, decision 762: nobody is asked to sign in again), and ends the other
 /// sessions that began with a passkey (AUTH-17). Another person's id is a 404.
 /// </summary>
 [Page("/account/passkeys/{id:guid}/remove", Permissions.Session, MaxBody = 4096)]
@@ -92,7 +92,7 @@ internal sealed class PasskeyRemovePage(ReadPasskey read, RemovePasskey remove) 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        // the passkey of another person (or none) is a 404 BEFORE a proof is asked for: the question of the proof must not tell that the id exists
+        // the passkey of another person (or none) is a 404 before anything is done
         var found = await c.Run(read, id);
         if (!found.Ok) return PageResult.Fail(found.Error!);
         var result = await c.Run(remove, id);
@@ -101,5 +101,5 @@ internal sealed class PasskeyRemovePage(ReadPasskey read, RemovePasskey remove) 
 
     public override void Define(PageBody page) =>
         page.Title("passkey.remove_title").AddDialog(new ConfirmDialog("passkey.remove_title",
-            [new Muted(new El(Tag.Strong, new Text(_passkey?.Name ?? ""))), new Muted("passkey.remove_text")], "passkey.remove", $"/account/passkeys/{_passkey?.Id}/remove", "/account") { Confirms = "passkey.remove" });
+            [new Muted(new El(Tag.Strong, new Text(_passkey?.Name ?? ""))), new Muted("passkey.remove_text")], "passkey.remove", $"/account/passkeys/{_passkey?.Id}/remove", "/account"));
 }
