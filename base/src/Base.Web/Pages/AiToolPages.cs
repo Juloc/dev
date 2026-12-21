@@ -2,6 +2,7 @@ using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Base.Web.Settings;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Base.Web.Pages;
@@ -11,14 +12,15 @@ namespace Base.Web.Pages;
 /// "approval needed". The person may free a routine tool (it runs when an AI calls it) or, for one that names its undo, let it "do it, tell me, let me undo". A dangerous tool shows as "always asks" and has no choice. The names and the texts of the tools are normal
 /// texts of the app, <c>aitool.&lt;tool&gt;.title</c> and <c>.text</c>, in German and English (the start checks that they are there).
 /// </summary>
-[Page(AiToolsPage.Address, Permissions.Session)]
-internal sealed class AiToolsPage(ReadFreedTools read, BaseAppOptions options) : Page
+[Page(AiToolsPage.Address, Permissions.Session, MaxBody = 4096)]
+internal sealed class AiToolsPage(ReadFreedTools read, SaveSettings save, BaseAppOptions options) : Page
 {
     public const string Address = "/settings/ai-tools";
 
     private AiToolList _tools = new([]);
+    private bool _on = true;
 
-    private static string StateKind(string state) => state switch { AiToolState.Free => "ok", AiToolState.DoAndTell => "accent", _ => "" };
+    private static BadgeKind StateKind(string state) => state switch { AiToolState.Free => BadgeKind.Ok, AiToolState.DoAndTell => BadgeKind.Wait, _ => BadgeKind.Neutral };
 
     /// <summary>
     /// The title of a tool: its text of the app (<c>aitool.&lt;tool&gt;.title</c>), or, when the app wrote none (a tool that only reads, or the undo of another: the start asks for texts only of the tools that change data), the name with its
@@ -39,12 +41,23 @@ internal sealed class AiToolsPage(ReadFreedTools read, BaseAppOptions options) :
         var result = await c.Run(read, default);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _tools = result.Value;
+        _on = AiToolsSwitch.IsOn(c.Caller!.AiTools, options.AiToolsOffByDefault);          // came with the person's session: no trip of its own
+    }
+
+    /// <summary>The person's switch "The AI may use my tools in {app}" (decision 557): saved through the settings service like every setting of the person.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var result = await c.Run(save, new SaveSettingsInput([SettingChange.Text(AiToolsSwitch.Key, form.Get("ai_tools") == "1" ? AiToolsSwitch.On : AiToolsSwitch.Off)]));
+        return result.Ok ? PageResult.Redirect(Address, "settings.saved") : PageResult.From(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
         page.Title("aitools.title").Sub("aitools.intro").Layout("narrow stack");
         page.Add(AiTabs.Bar(options, AiToolsPage.Address));
+        page.Add(new Card(null, new Form(Address,
+            new FormSwitch("ai_tools", "aitools.switch", Form, _on, "aitools.switch_hint") { Words = [("app", options.Name)] },
+            new El(Tag.Div, Button.Primary("common.save", Ic.Check)).Class("form-actions"))));
         if (_tools.Tools.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bolt, "aitools.empty")) { Flush = true }); return; }
         page.Add(new Card(null, new RowList([.. _tools.Tools.Select(t => (IComponent)new ToolRow(t))])) { Flush = true });
     }
@@ -54,7 +67,7 @@ internal sealed class AiToolsPage(ReadFreedTools read, BaseAppOptions options) :
     {
         public void Write(ref Html h)
         {
-            if (!t.CanBeFreed) { new FlatRow(null, new Lead(Ic.Lock, "d"), new Inline<string>(Title, t.Name), new Inline<string>(Text, t.Name), new Badge("aitools.state.always", "danger")).Write(ref h); return; }
+            if (!t.CanBeFreed) { new FlatRow(null, new Lead(Ic.Lock, "d"), new Inline<string>(Title, t.Name), new Inline<string>(Text, t.Name), Badge.Danger("aitools.state.always")).Write(ref h); return; }
             // the whole row is the link to the choice (a tool name has underscores, which the key of a row does not take); the tag stays at the right, then the chevron
             new FlatRow(AiToolsPage.Address + "/" + Uri.EscapeDataString(t.Name), new Lead(Ic.Bolt), new Inline<string>(Title, t.Name), new Inline<string>(Text, t.Name), new Badge("aitools.state." + t.State, StateKind(t.State))).Write(ref h);
         }
@@ -62,10 +75,10 @@ internal sealed class AiToolsPage(ReadFreedTools read, BaseAppOptions options) :
 }
 
 /// <summary>
-/// One tool's choice: asks first, free, or "do it, tell me, let me undo" (only for a tool that names its undo). To free a tool asks the person to confirm who they are first (AUTH-15; the proof is used up, and the post is run again after it, so one press is enough);
+/// One tool's choice: asks first, free, or "do it, tell me, let me undo" (only for a tool that names its undo). To free a tool is a critical step (AUTH-15): the button of the form is the press that confirms it (decision 465), nobody is asked to sign in again (decision 762);
 /// to go back to "asks first" asks for nothing. A tool that does not exist, is not for this role or is dangerous is a 404: it has no choice to make.
 /// </summary>
-[Page(AiToolsPage.Address + "/{tool}", Permissions.Session, MaxBody = 4096, KeepOnStepUp = ["mode"])]
+[Page(AiToolsPage.Address + "/{tool}", Permissions.Session, MaxBody = 4096)]
 internal sealed class AiToolPage(ReadFreedTools read, FreeTool free, UnfreeTool unfree) : Page
 {
     private AiToolRow? _tool;
@@ -103,7 +116,7 @@ internal sealed class AiToolPage(ReadFreedTools read, FreeTool free, UnfreeTool 
         if (t is { HasUndo: true }) body.Add(new Muted("aitools.undo_hint"));
         IComponent[] stacked = [new El(Tag.Div, [.. body]).Class("stack")];
         page.Title("aitools.title").AddDialog(new DialogCard("aitools.change_title", AiToolsPage.Address, stacked, [],
-            [new LinkButton(AiToolsPage.Address, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("aitools.save") { FormId = id, IconName = Ic.Check }]));
+            [new LinkButton(AiToolsPage.Address, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("aitools.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
     }
 
     /// <summary>What the person is about to change, as the reference shows what an AI asks for: the words of the tool, and the facts to check in a values box (the tool, how it is now, whether it can be undone).</summary>
@@ -137,7 +150,7 @@ internal sealed class AiActivityPage(ReadToolActivity read, ReadToolUndo readUnd
     {
         "ok" => "ok",
         "approval_needed" or "approval_mismatch" or "step_up_needed" => "wait",
-        "read_only" or "forbidden" or "critical_tool" => "no",
+        "read_only" or "forbidden" or "critical_tool" or "tools_off" => "no",
         _ => "fail",
     };
 
@@ -159,8 +172,9 @@ internal sealed class AiActivityPage(ReadToolActivity read, ReadToolUndo readUnd
     /// <summary>The result as a tag. A code the page has no words for (a refusal of the service itself) reads "Did not work", never the code.</summary>
     private static void Result(ref Html h, ToolActivityRow r)
     {
-        if (r.Undone) { Badge.Write(ref h, "aiact.undone", "wait"); return; }
-        h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(ResultKind(r.Result)));
+        if (r.Undone) { Badge.Write(ref h, "aiact.undone", BadgeKind.Wait); return; }
+        if (r.NoUndo) { Badge.Write(ref h, "aiact.no_undo", BadgeKind.No); return; }          // sent, not to be taken back: a note instead of the Undo button (decision 556)
+        h.Gap(); h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(ResultKind(r.Result)));
         if (!h.TryT("aiact.result." + r.Result)) h.T("aiact.result.other");
         h.Close(Tag.Span);
     }
@@ -248,9 +262,9 @@ internal sealed class AiActivityPage(ReadToolActivity read, ReadToolUndo readUnd
             var state = new Inline<AiChangeRow>(static (ref Html w, AiChangeRow row) =>
             {
                 if (row.ArchiveId is null) return;
-                if (!row.ArchiveKept) Badge.Write(ref w, "aiact.gone", "wait");
-                else if (row.RestoredAt is not null) Badge.Write(ref w, "aiact.restored", "wait");
-                else Badge.Write(ref w, "aiact.restorable", "accent");
+                if (!row.ArchiveKept) Badge.Write(ref w, "aiact.gone", BadgeKind.Wait);
+                else if (row.RestoredAt is not null) Badge.Write(ref w, "aiact.restored", BadgeKind.Wait);
+                else Badge.Write(ref w, "aiact.restorable", BadgeKind.Wait);
             }, r);
             new FlatRow(AiChangePage.AddressOf(r.Id), new Lead(IconOf(r.Kind), r.Kind == "delete" ? "d" : null), title, sub, state).Write(ref h);
         }
@@ -386,7 +400,7 @@ internal sealed class ChipLink(string href, string labelKey) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, href); h.T(labelKey); h.Close(Tag.A);
+        h.Gap(); h.Open(Tag.A); h.Class("chip"u8); h.Set(Attr.Href, href); h.T(labelKey); h.Close(Tag.A);
     }
 }
 

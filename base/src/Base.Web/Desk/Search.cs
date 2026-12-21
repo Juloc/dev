@@ -48,7 +48,7 @@ public sealed class SearchQuery
     public int RankOfKey(string textKey)
     {
         var best = -1;
-        foreach (var language in Texts.Languages)
+        foreach (var language in _texts.Languages)
         {
             var set = _texts.For(language);
             if (!set.TryGet(textKey, out var bytes)) continue;
@@ -132,6 +132,7 @@ public sealed class SettingsSource(BaseAppOptions options, ShellInfo shell) : IS
     [
         ("/account", "account.title", Ic.User, Permissions.Session),
         ("/settings/appearance", "settings.appearance", Ic.Sliders, Permissions.Session),
+        ("/settings/notifications", "quiet.title", Ic.Bell, Permissions.Session),
         ("/settings/ai", "ai.title", "spark", Permissions.Session),
         ("/settings/ai-tools", "aitools.title", Ic.Bot, Permissions.Session),
         ("/settings/ai-activity", "aiact.title", Ic.Activity, Permissions.Session),

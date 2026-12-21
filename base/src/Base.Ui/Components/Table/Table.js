@@ -5,7 +5,7 @@
 //  3. (the explorer, decision 421) A right click, a long press (touch) or the menu key on a row opens the row's own menu (the "⋯" at its end) at the pointer; a long press on a phone also starts choosing rows. The columns of the
 //     header get a grip to widen them, and the widths are kept in this browser (localStorage, by data-key of the table).
 //  4. Choosing several rows (0.x selection.mode 'button'): the check boxes are hidden until "Select" is pressed; a bar shows how many are chosen and holds copies of the bulk buttons; Escape or "Done"
-//     ends it. The check boxes and the buttons belong to a form beside the table, so the action is a normal form POST: this script never sends anything.
+//     ends it (Escape also clears the chosen rows of a table that is not in that mode, decision 559, unless a menu, dropdown or dialog is open). The check boxes and the buttons belong to a form beside the table, so the action is a normal form POST: this script never sends anything.
 //  5. (decision 439, from the To-Do app) Shift and a click on a check box chooses the whole range from the last box clicked, as a file explorer does; a right click on a CHOSEN row while more than one row is chosen opens the
 //     menu of the selection instead of the row's own: its items are the page's bulk buttons (the same form, name and value), so the same post runs. Without script the bulk buttons are the way (PAGE-01).
 //  6. (decision 445, the owner's wish of 9 December 2026) A right click or the menu key on the header opens the menu of the columns the person may hide (Column.Hideable, data-col on the header cell): a tick for each, a click
@@ -31,11 +31,13 @@ class BTable extends HTMLElement {
   #bar = null;
   #text = null;
   #select = null;
+  #word = null;
   #all = null;
   #label = '';
   #onClick = (e) => this.#click(e);
   #onKey = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.target.closest?.('.dd-list, .menu')) return;
+    // Escape belongs to an open menu, dropdown or dialog first (decision 559)
+    if (e.key !== 'Escape' || e.defaultPrevented || e.target.closest?.('.dd-list, .menu') || document.querySelector('.dialog[open], .dd-list, details[open] > .menu')) return;
     this.#clear();
   };
 
@@ -304,13 +306,14 @@ class BTable extends HTMLElement {
   #startChoosing() {
     this.#select = this.querySelector('[data-select]');
     if (!this.#select) return;
-    this.#label = this.#select.textContent;
+    this.#word = this.#select.querySelector('.t-select-label') ?? this.#select;
+    this.#label = this.#word.textContent;
     this.#select.addEventListener('click', () => this.#setSelecting(!this.classList.contains('selecting')));
     const head = this.querySelector('thead th.c-sel');
     if (head) {
       this.#all = h('input', { class: 't-check', type: 'checkbox', 'aria-label': word(this, 'all') });
       this.#all.addEventListener('change', () => { for (const box of this.#boxes()) box.checked = this.#all.checked; this.#changed(); });
-      head.append(this.#all);
+      (head.querySelector('.t-hl') ?? head).append(this.#all);     // an explorer's header cell is a key (Table.cs): the box stands on it
     }
     for (const box of this.#boxes()) box.addEventListener('change', () => this.#changed());
   }
@@ -318,7 +321,7 @@ class BTable extends HTMLElement {
   #setSelecting(on) {
     if (this.classList.contains('selecting') === on) return;
     this.classList.toggle('selecting', on);
-    this.#select.textContent = on ? word(this, 'done') : this.#label;
+    this.#word.textContent = on ? word(this, 'done') : this.#label;
     this.#select.setAttribute('aria-pressed', String(on));
     if (on) document.addEventListener('keydown', this.#onKey);
     else {
@@ -340,7 +343,12 @@ class BTable extends HTMLElement {
     for (const box of boxes) box.closest('tr').classList.toggle('selected', box.checked);
     if (this.#all) { this.#all.checked = n > 0 && n === boxes.length; this.#all.indeterminate = n > 0 && n < boxes.length; }
     document.dispatchEvent(new Event('b-selection'));                          // the action pill of the page (ActionPill.js) counts again; boxes set by script send no 'change'
-    if (n === 0 || this.#pilled(boxes)) { this.#closeBar(); return; }
+    // Escape clears a chosen row also outside "Select" mode and when the page's action pill, not the table's bar, shows the choice (decision 559); the same function twice is one listener
+    if (n === 0 || this.#pilled(boxes)) {
+      this.#closeBar();
+      if (n > 0) document.addEventListener('keydown', this.#onKey);
+      return;
+    }
     if (!this.#bar) this.#openBar();
     this.#text.textContent = word(this, 'selected').replace('{n}', String(n));
   }

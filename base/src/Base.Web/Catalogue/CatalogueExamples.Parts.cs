@@ -7,7 +7,7 @@ internal static partial class CatalogueExamples
 {
     // ---- Lists ----
 
-    [Example("Lists", "Chips", "A row of filter chips. Each chip is a link, so the choice lives in the address and works without script. One choice links each chip to its own value; several choices link each chip to the state with itself switched.", typeof(Chips), typeof(Chip))]
+    [Example("Lists", "Chips", "A row of filter chips (a chip may carry a tone: ok, warn or danger; a row may wrap on a phone with Wrap instead of swiping). Each chip is a link, so the choice lives in the address and works without script. One choice links each chip to its own value; several choices link each chip to the state with itself switched.", typeof(Chips), typeof(Chip))]
     private static IComponent ChipsExample()
     {
         // show
@@ -16,12 +16,27 @@ internal static partial class CatalogueExamples
             new Chips("catalog.p7a.chips.label",
                 new Chip(Chips.Pick("/base/catalog", "kind", null), null, On: false, Text: "All"),
                 new Chip(Chips.Pick("/base/catalog", "kind", "invoice"), null, On: true, Text: "Invoices"),
-                new Chip(Chips.Pick("/base/catalog", "kind", "receipt"), null, Text: "Receipts", IconName: Ic.Bookmark)),
+                new Chip(Chips.Pick("/base/catalog", "kind", "receipt"), null, Text: "Receipts", IconName: Ic.Bookmark),
+                new Chip(Chips.Pick("/base/catalog", "kind", "open"), null, Text: "Receipts of the last financial year that still wait for a booking by the office")),
             new Chips("catalog.p7a.chips.label",
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "pdf"), null, On: true, Text: "PDF"),
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "csv"), null, On: true, Text: "CSV"),
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "xml"), null, Text: "XML"),
-                new Chip("/base/catalog", null, Text: "+ Model", Add: true))).Class("stack");
+                new Chip("/base/catalog", null, Text: "+ Model", Add: true)),
+            new Chips("catalog.p7a.chips.label",
+                new Chip("/base/catalog", null, Text: "Torrent · no VPN tunnel", IconName: Ic.Alert, Tone: "warn"),
+                new Chip("/base/catalog", null, Text: "Usenet · connected", IconName: Ic.Check, Tone: "ok"),
+                new Chip("/base/catalog", null, Text: "Download client unreachable", IconName: Ic.XCircle, Tone: "danger")) { Wrap = true }).Class("stack");
+        // end
+    }
+
+    [Example("Lists", "Toggle chip", "One chip that is a choice on or off (\"show the family\"): a link to the page's own address with this one choice switched and every other value kept (a search, another chip), so each press flips only its own name. Make it with ToggleChip.For(page, name, labelKey) from the request; it needs no form and works without script. On is drawn with the class on and said to a screen reader in words, not with aria-pressed.", typeof(ToggleChip))]
+    private static IComponent ToggleChipExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new ToggleChip("/base/catalog?q=tea&family=1", "catalog.toggle_chip.family", on: false) { IconName = Ic.User },
+            new ToggleChip("/base/catalog?q=tea", "catalog.toggle_chip.family", on: true) { IconName = Ic.User }).Class("cluster");
         // end
     }
 
@@ -62,12 +77,29 @@ internal static partial class CatalogueExamples
             Keep = [("sort", "new")],
             Filters = [new ToolbarFilter("/base/catalog", "catalog.p7a.toolbar.status", Ic.Sliders, Count: 2)],
             Chips = [new ToolbarChip("Paid", "/base/catalog"), new ToolbarChip("", "/base/catalog", "catalog.p7a.toolbar.from", [("date", "1 Nov 2026")])],
-            Menu = new Menu("catalog.p7a.toolbar.more", MenuItem.Link("catalog.p7a.menu.sort_new", "/base/catalog", current: true), MenuItem.Link("catalog.p7a.menu.sort_old", "/base/catalog")),
+            Menu = new Menu("catalog.p7a.toolbar.more", MenuItem.Link("catalog.p7a.menu.sort_new", Here, current: true), MenuItem.Link("catalog.p7a.menu.sort_old", Here)),
         };
         // end
     }
 
-    [Example("Lists", "Folding card", "A card whose head opens its body. It is the browser's own details element: it opens by mouse, touch and keyboard with no script, and a screen reader hears it as expanded or collapsed. Actions in the head work without opening it.", typeof(FoldCard))]
+    [Example("Lists", "Filter bar", "The bar above a list with real filters: the search and, in the same row, a choice (a dropdown), a range of two dates, a yes or no and several choices in one dropdown with check boxes. It is a form with method get, so every filter lives in the address and works without script; the x of an active filter and Reset filters (written only while something is filtered) are links that keep the other parts of the address. Where the row does not fit (a phone, a narrow column) it is behind one Filter (n) button that opens a sheet. Every label stands above its control; when the controls do not fit the width of the bar, it becomes the phone mode.", typeof(FilterBar), typeof(FilterItem), typeof(FilterKind), typeof(DateRange))]
+    private static IComponent FilterBarExample()
+    {
+        // show
+        return new FilterBar("catalog.p7a.toolbar.label", "/base/catalog", [
+            FilterItem.Select("state", "catalog.filterbar.state", [new("all", "catalog.filterbar.all"), new("open", "catalog.filterbar.open")], "open", "all"),
+            FilterItem.Range("from", "to", "catalog.filterbar.due", "2026-12-01", ""),
+            FilterItem.Toggle("due", "catalog.filterbar.only_due", false),
+            FilterItem.Multi("created", "catalog.filterbar.created", [new("week", "catalog.filterbar.week", true), new("older", "catalog.filterbar.older")]),
+        ])
+        {
+            SearchPlaceholderKey = "catalog.p7a.toolbar.search",
+            Keep = [("sort", "new")],
+        };
+        // end
+    }
+
+    [Example("Lists", "Folding card", "A card whose head opens its body. It is the browser's own details element: it opens by mouse, touch and keyboard with no script, and a screen reader hears it as expanded or collapsed. Actions in the head work without opening it, and Values (figures of the whole card, such as a sum per currency) stay in the head when it is folded.", typeof(FoldCard))]
     private static IComponent FoldCardExample()
     {
         // show
@@ -76,6 +108,7 @@ internal static partial class CatalogueExamples
             {
                 SubKey = "catalog.p7a.fold.sub",
                 Lead = new Ring(3, 4),
+                Values = new Text("1,240.50 EUR · 80.00 USD"),
                 Actions = [new LinkButton("/base/catalog", "catalog.p7a.fold.action", ButtonKind.Quiet) { IconName = Ic.Right }],
             },
             new FoldCard("catalog.p7a.fold.title", new El(Tag.P, new T("catalog.p7a.fold.text")).Class("muted")) { Open = true }).Class("stack");
@@ -133,7 +166,7 @@ internal static partial class CatalogueExamples
             MenuItem.Link("catalog.p7a.menu.rename", "/base/catalog", Ic.Edit),
             MenuItem.Link("catalog.p7a.menu.share", "/base/catalog", Ic.Copy),
             MenuItem.Separator(),
-            MenuItem.Post("catalog.p7a.menu.delete", "/base/catalog", Ic.Trash, danger: true)) { AlignStart = true };
+            MenuItem.Post("catalog.p7a.menu.delete", Here, Ic.Trash, danger: true)) { AlignStart = true };
         // end
     }
 
@@ -141,7 +174,7 @@ internal static partial class CatalogueExamples
     private static IComponent SplitButtonExample()
     {
         // show
-        return new Form("/base/catalog", new SplitButton(
+        return new Form(Here, new SplitButton(
             new SplitChoice("catalog.p7a.split.save_apply", Name: "do", Value: "apply", IconName: Ic.Check),
             new SplitChoice("catalog.p7a.split.save", Name: "do", Value: "save", IconName: Ic.Check),
             new SplitChoice("catalog.p7a.split.discard", Href: "/base/catalog", IconName: Ic.Trash, Danger: true))) { Layout = "" };
@@ -153,9 +186,9 @@ internal static partial class CatalogueExamples
     {
         // show
         return new El(Tag.Div,
-            new PostButton("/base/catalog", "catalog.postbutton.resume") { IconName = Ic.Refresh, Kind = ButtonKind.Tonal, Fields = [("id", "42"), ("next", "/base/catalog")] },
-            new PostButton("/base/catalog", "catalog.postbutton.take_back") { Name = "do", Value = "take-back" },
-            new PostButton("/base/catalog", "catalog.postbutton.forget") { Kind = ButtonKind.QuietDanger, IconName = Ic.Trash, ConfirmHref = "/base/catalog" }).Class("cluster");
+            new PostButton(Here, "catalog.postbutton.resume") { IconName = Ic.Refresh, Kind = ButtonKind.Tonal, Fields = [("id", "42"), ("next", "/base/catalog")] },
+            new PostButton(Here, "catalog.postbutton.take_back") { Name = "do", Value = "take-back" },
+            new PostButton(Here, "catalog.postbutton.forget") { Kind = ButtonKind.QuietDanger, IconName = Ic.Trash, ConfirmHref = "/base/catalog" }).Class("cluster");
         // end
     }
 
@@ -164,10 +197,44 @@ internal static partial class CatalogueExamples
     {
         // show
         return new El(Tag.Div,
-            new TickButton("/base/catalog", done: false, "catalog.p7a.tick.label"),
-            new TickButton("/base/catalog", done: false, "catalog.p7a.tick.named") { LabelValues = [("title", "Clean the bathroom")] },
-            new TickButton("/base/catalog", done: true, "catalog.p7a.tick.undo") { DoneAction = "/base/catalog", LabelValues = [("title", "Clean the bathroom")] },
+            new TickButton(Here, done: false, "catalog.p7a.tick.label"),
+            new TickButton(Here, done: false, "catalog.p7a.tick.named") { LabelValues = [("title", "Clean the bathroom")] },
+            new TickButton(Here, done: true, "catalog.p7a.tick.undo") { DoneAction = Here, LabelValues = [("title", "Clean the bathroom")] },
             new TickRowsDemo()).Class("cluster");
+        // end
+    }
+
+    [Example("Parts with script", "Post and swap", "A form that posts in the background and swaps named parts of the page in place (decision 731). Name the parts with SwapParts on a Form or a TickButton and mark them with SwapPart (a name in data-swap that the server writes, the same on every load). With script a submit posts the same body (the form token stays in it), follows the redirect, replaces each part the answer and the page both carry, keeps the scroll place and the focus, shows the toast the answer carries (its Undo swaps too), takes over the menu's counts and says the toast in a polite live region. On a fault it sends the form the plain way, or opens the page the post led to; it never posts twice. Without script it is a plain form that posts and leads back (PAGE-01). Press the button: the count changes, the page does not reload.", typeof(Swap), typeof(SwapPart))]
+    private static IComponent SwapExample()
+    {
+        // show
+        string[] parts = ["catalog-clock"];
+        return new El(Tag.Div,
+            new SwapPart("catalog-clock", new ClockDemo()),
+            new Form(Catalogue.Here("hint=counts"), new Button("catalog.swap.refresh", ButtonKind.Tonal)) { SwapParts = parts, Layout = "" },
+            new TickButton(Here, done: false, "catalog.swap.tick") { SwapParts = parts }).Class("stack");
+        // end
+    }
+
+    [Example("Dialogs", "Bottom sheet", "A sheet over its page that a link opens by the address (decision 732). The link is a plain a href=\"#id\" (BottomSheet.Opener(id), or an AddBar): the sheet shows by :target, the scrim is a link back to #, the page behind is locked. On a phone the card rises from the bottom edge over the pill, with room for the safe area; from 600 px it is a centred card like a dialog. Works without script; with script Escape closes it, the focus goes into it and back to the link, the scroll place stays, and a Swap form inside it closes it after a good post. Put the sheet outside the parts a form swaps.", typeof(BottomSheet))]
+    private static IComponent BottomSheetExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new LinkButton(BottomSheet.Opener("catalog-sheet"), "catalog.sheet.open", ButtonKind.Tonal),
+            new BottomSheet("catalog-sheet", "catalog.sheet.title",
+                new Form(Here, new Button("catalog.sheet.send", ButtonKind.Primary)) { Layout = "" })).Class("stack");
+        // end
+    }
+
+    [Example("Actions", "Add bar", "One wide link with a round plus and a label that opens a BottomSheet (Todo's add bar): fixed above the floating pill on a phone with room kept under the page for it, a plain bar in the page on a wide window. It writes only the link, so write the BottomSheet of the same id beside it. Here it stands in the flow so the catalogue stays readable.", typeof(AddBar))]
+    private static IComponent AddBarExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new AddBar("catalog-add", "catalog.addbar.label"),
+            new BottomSheet("catalog-add", "catalog.addbar.label",
+                new Form(Here, new Button("catalog.sheet.send", ButtonKind.Primary)) { Layout = "" })).Class("stack");
         // end
     }
 
@@ -189,7 +256,7 @@ internal static partial class CatalogueExamples
     {
         // show
         var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "days", ["days"] = "" }, new Dictionary<string, string> { ["days"] = "required" }, focus: false);
-        return new Form("/base/catalog", new CheckList("days", "catalog.p7a.checks.label", failed, [new("mon", "catalog.p7a.checks.mon", true), new("tue", "catalog.p7a.checks.tue"), new("wed", "catalog.p7a.checks.wed")]),
+        return new Form(Here, new CheckList("days", "catalog.p7a.checks.label", failed, [new("mon", "catalog.p7a.checks.mon", true), new("tue", "catalog.p7a.checks.tue"), new("wed", "catalog.p7a.checks.wed")]),
             new Button("catalog.hint.try", ButtonKind.Tonal)) { Id = "days" };
         // end
     }
@@ -213,8 +280,18 @@ internal static partial class CatalogueExamples
         // show
         var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "second", ["amount"] = "500" }, new Dictionary<string, string> { ["amount"] = "out_of_range" }, focus: false);
         return new El(Tag.Div,
-            new Form("/base/catalog", new FormControl("title", "catalog.field.title", failed, start: "Kept as it was"), new Button("common.save")) { Id = "first" },
-            new Form("/base/catalog", new FormControl("amount", "catalog.field.amount", failed, ControlKind.Number).Range("0", "100"), new Button("common.save")) { Id = "second" }).Class("stack");
+            new Form(Here, new FormControl("title", "catalog.field.title", failed, start: "Kept as it was"), Button.Primary("common.save")) { Id = "first" },
+            new Form(Here, new FormControl("amount", "catalog.field.amount", failed, ControlKind.Number).Range("0", "100"), Button.Primary("common.save")) { Id = "second" }).Class("stack");
+        // end
+    }
+
+    [Example("Forms", "Head field", "A value in the head that is its own field; Note holds its hint and error.", typeof(HeadField))]
+    private static IComponent HeadFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "head", ["total"] = "12,5x" }, new Dictionary<string, string> { ["total"] = "invalid" }, focus: false);
+        var f = new HeadField("total", "catalog.field.amount", failed) { FormId = "head", Suffix = "€" };
+        return new El(Tag.Div, new Form(Here) { Id = "head" }, new RowList(new ListRow(null, new T("catalog.hf.title"), null, f.Input)), f.Note).Class("stack");
         // end
     }
 
@@ -237,11 +314,22 @@ internal static partial class CatalogueExamples
     private static IComponent FlashExample()
     {
         // show
-        return new Flash(new Notice("ok", new T("catalog.p7a.flash.text")));
+        return new Flash(Notice.Ok("catalog.p7a.flash.text"));
         // end
     }
 
     // ---- Icons and marks ----
+
+    [Example("Icons and marks", "Gallery", "Pictures of THIS server in fixed-size thumbnails (KIT-04, decision 824): each with its caption as plain text under it, cropped to cover, lazy; with a full-size address a thumbnail and its caption are one link you can reach by keyboard. A path that is not of this server (a URL, \"//host\", a backslash, \"..\") is refused with an exception; at most 24 pictures. The host stores a picture re-encoded (IconImage) and serves it from its own origin. The same rule holds for AppEntry.ImageHref and AppLead.Image.", typeof(Gallery), typeof(GalleryItem))]
+    private static IComponent GalleryExample()
+    {
+        // show
+        return new Gallery(
+            new GalleryItem("/icon-192.png", "Start page", "/icon-512.png"),
+            new GalleryItem("/icon-192.png", "Settings", "/icon-512.png"),
+            new GalleryItem("/icon-192.png", "A picture without a link"));
+        // end
+    }
 
     [Example("Icons and marks", "Avatar", "A round mark for who or what a row is about: a symbol on the soft colour of a category, or the first letter of a name. A picture is shown as it is; the shape is round or square (one list never mixes them), the size small, row or head.", typeof(Avatar), typeof(AvatarSize))]
     private static IComponent AvatarExample()
@@ -279,6 +367,17 @@ internal sealed class TickRowsDemo : IComponent
     public void Write(ref Html h)
     {
         foreach (var title in (string[])["Write the report", "Call back"])
-            TickButton.Write(ref h, "/base/catalog", done: false, "catalog.p7a.tick.named", labelValues: [("title", title)]);
+            TickButton.Write(ref h, Catalogue.Here(), done: false, "catalog.p7a.tick.named", labelValues: [("title", title)]);
+    }
+}
+
+/// <summary>The part of the swap demo: how many times the server has written it, so a swap can be seen without a reload.</summary>
+internal sealed class ClockDemo : IComponent
+{
+    private static int _writes;
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.P); h.Class("muted"u8); h.T("catalog.swap.written", ("count", Interlocked.Increment(ref _writes))); h.Close(Tag.P);
     }
 }

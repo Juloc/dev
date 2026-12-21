@@ -69,6 +69,9 @@ public sealed record SettingRule(string Key, SettingScope Scope, Func<JsonElemen
 /// <summary>Every setting of the app, by key. There are only these.</summary>
 public sealed class SettingRules
 {
+    /// <summary>The installation's default language (decision 802): not <c>lang</c>, which is the person's own key, so a key means one thing in each place it is read.</summary>
+    public const string DefaultLanguageKey = "default_lang";
+
     private readonly Dictionary<(SettingScope, string), SettingRule> _rules = [];
 
     public SettingRules(IEnumerable<SettingRule> rules)
@@ -90,9 +93,13 @@ public sealed class SettingRules
     ];
 
     /// <summary>The settings every app has: language, light or dark, the own colour (0.5.1) and the time zone (1.0) per person, the trusted proxies and the address of the app (for passkeys) for the installation, and those of the AI (<see cref="HubAi.Rules"/>).</summary>
-    public static IReadOnlyList<SettingRule> OfTheBase =>
+    public static IReadOnlyList<SettingRule> OfTheBase => OfTheBaseFor(Base.Ui.Texts.Languages);
+
+    /// <summary>The same for an app that offers these languages (decision 561): the person's <c>lang</c> is one of them or <c>system</c>.</summary>
+    public static IReadOnlyList<SettingRule> OfTheBaseFor(IReadOnlyList<string> languages) =>
     [
-        SettingRule.OneOf("lang", SettingScope.Person, "de", "en", "system"),
+        SettingRule.OneOf("lang", SettingScope.Person, [.. languages, "system"]),
+        SettingRule.OneOf(DefaultLanguageKey, SettingScope.Instance, [.. languages]),       // the installation's language for whoever has no choice and whose browser says none the app offers (decision 802); the first start's welcome step sets it
         SettingRule.OneOf("scheme", SettingScope.Person, "auto", "light", "dark"),
         SettingRule.Colour("accent", SettingScope.Person),
         SettingRule.OneOf("density", SettingScope.Person, "app", "compact", "normal", "airy"),     // the person's density wins over the app's; "app" gives it back (COLOR-01)
@@ -100,8 +107,10 @@ public sealed class SettingRules
         SettingRule.Zone(Zones.DeviceKey, SettingScope.Person),
         SettingRule.Zone(Zones.Key, SettingScope.Instance),
         new(PasskeySite.SettingKey, SettingScope.Instance, PasskeySite.NormalizeSetting),       // the address of the app, the one thing passkeys are bound to (AUTH-17): an origin with a host name, nothing else
-        SettingRule.TextList(ProxyTrust.SettingKey, SettingScope.Instance, maxItems: 20, maxLength: 50, itemOk: s => ProxyTrust.TryParseNetwork(s, out _)),
+        SettingRule.TextList(ProxyTrust.SettingKey, SettingScope.Instance, maxItems: 20, maxLength: 50, itemOk: ProxyTrust.IsEntry),
         SettingRule.Int(AiChangeJob.KeepDaysKey, SettingScope.Instance, AiChangeJob.MinKeepDays, AiChangeJob.MaxKeepDays),         // how many days the archive and the changes of an AI are kept (TOOL-06)
+        SettingRule.OneOf(AiToolsSwitch.Key, SettingScope.Person, AiToolsSwitch.On, AiToolsSwitch.Off),          // "The AI may use my tools" (TOOL-02, decision 557); without a value the app's default counts
+        .. Base.Web.Notifications.QuietHours.Rules,
         .. HubAi.Rules,
     ];
 }

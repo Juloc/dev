@@ -29,11 +29,11 @@ internal static partial class CatalogueExamples
         // show
         return new Card("catalog.var.list.dense",
             new RowList(
-                new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok")),
-                new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok")),
-                new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), new Badge("catalog.badge.failed", "danger")) { Danger = true },
-                new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), new Badge("catalog.badge.new", "wait")),
-                new ListRow(new Lead(Ic.Check, "c"), new Text("report"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok"))
+                new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+                new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+                new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), Badge.Danger("catalog.badge.failed")) { Danger = true },
+                new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), Badge.Wait("catalog.badge.new")),
+                new ListRow(new Lead(Ic.Check, "c"), new Text("report"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done"))
             ) { Variant = ListVariant.Dense });
         // end
     }
@@ -44,11 +44,11 @@ internal static partial class CatalogueExamples
         // show
         return new RowList(
             new RowGroup("catalog.var.group.running",
-                new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok")),
-                new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok"))),
+                new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+                new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done"))),
             new RowGroup("catalog.var.group.attention",
-                new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), new Badge("catalog.badge.failed", "danger")) { Danger = true },
-                new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), new Badge("catalog.badge.new", "wait")))
+                new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), Badge.Danger("catalog.badge.failed")) { Danger = true },
+                new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), Badge.Wait("catalog.badge.new")))
         ) { Variant = ListVariant.Group };
         // end
     }
@@ -58,10 +58,23 @@ internal static partial class CatalogueExamples
     {
         // show
         return new RowList(
-            new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok")),
-            new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), new Badge("catalog.badge.done", "ok")),
-            new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), new Badge("catalog.badge.failed", "danger")) { Danger = true },
-            new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), new Badge("catalog.badge.new", "wait"))
+            new ListRow(new Lead(Ic.Cpu, "c"), new Text("web-server"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+            new ListRow(new Lead(Ic.Memory, "c"), new Text("database"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+            new ListRow(new Lead(Ic.Disk, "d"), new Text("backups"), new T("catalog.var.sub.late"), Badge.Danger("catalog.badge.failed")) { Danger = true },
+            new ListRow(new Lead(Ic.Inbox), new Text("queue"), new T("catalog.var.sub.idle"), Badge.Wait("catalog.badge.new"))
+        ) { Variant = ListVariant.Tiles };
+        // end
+    }
+
+    [Example("Lists", "Tiles with app icons", "A row whose lead is an app: AppLead(name, symbol) is the app's themed icon (KIT-04), the symbol of the kit's icon set or, for a null or unknown symbol, the first letter of the name; Image = \"/path\" shows a picture of this server (KIT-04, decision 824) over it, the letter stays as the fallback. It keeps its place at the start of the tile; the name stands next to it, the icon is decoration.", typeof(AppLead), typeof(ListVariant))]
+    private static IComponent AppTilesExample()
+    {
+        // show
+        return new RowList(
+            new ListRow(new AppLead("Mail", Ic.Inbox), new Text("Mail"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done")),
+            new ListRow(new AppLead("Notes", "no-such-symbol"), new Text("Notes"), new T("catalog.var.sub.up"), Badge.Wait("catalog.badge.new")),
+            new ListRow(new AppLead("Zeta"), new Text("Zeta"), new T("catalog.var.sub.idle"), Badge.Wait("catalog.badge.new")),
+            new ListRow(new AppLead("Photos") { Image = "/icon-192.png" }, new Text("Photos"), new T("catalog.var.sub.up"), Badge.Ok("catalog.badge.done"))
         ) { Variant = ListVariant.Tiles };
         // end
     }
@@ -94,8 +107,8 @@ internal static partial class CatalogueExamples
             Explorer = true,
             Head = head,
             Status = new TableStatus(new Say("catalog.p7d.table.changes", ("n", "26")), "/base/catalog", "catalog.p7d.table.review", 16),
-            Sort = new TableSort("name", false, "/base/catalog"),
-            Selection = new TableSelection<Route>("/base/catalog", "route", static (ref Html h, Route r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
+            Sort = new TableSort("name", false, Here),
+            Selection = new TableSelection<Route>(Here, "route", static (ref Html h, Route r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
             // the actions are icons in fixed places (UI-19): open, edit, add a child; a row without a child place has a Gap, and the group head's "+" stands above the rows' "+"
             Actions = static (ref Html h, Route r) =>
             {
@@ -105,6 +118,26 @@ internal static partial class CatalogueExamples
             },
             // the "⋯" is dropped because every action is visible; the menu holds the same actions and delete (UI-19), and a right click, a long press or the menu key still opens the row's menu
             RowMenu = new TableMenu<Route>(static r => r.Id, MenuItem.Link("table.open", "/base/catalog#" + TableMenu<Route>.IdMark, Ic.External), MenuItem.Link("common.edit", "/base/catalog#" + TableMenu<Route>.IdMark, Ic.Edit), MenuItem.Link("table.add", "/base/catalog#" + TableMenu<Route>.IdMark, Ic.Plus), MenuItem.Separator(), MenuItem.Link("common.delete", "/base/catalog#" + TableMenu<Route>.IdMark, Ic.Trash, danger: true)) { Button = false },
+        };
+        // end
+    }
+
+    [Example("Lists", "Table with card rows", "The rows of an explorer are small raised cards with an even gap, their check box and actions inside the card, also at 375 px. The header is a set-in strip with a raised key per label.", typeof(Table<>))]
+    private static IComponent TableCardRowsExample()
+    {
+        // show
+        Column<Route>[] columns =
+        [
+            new("catalog.p7d.table.name", static (ref Html h, Route r) => h.Text(r.Name)) { Link = static (ref Html h, Route r) => h.SetUrl(Attr.Href, "/base/catalog#", r.Id) },
+            new("catalog.p7d.table.target", static (ref Html h, Route r) => { h.Open(Tag.Code); h.Text(r.Target); h.Close(Tag.Code); }),
+            new("catalog.p7d.table.state", static (ref Html h, Route r) => StateTag.Write(ref h, StateOf(r), r.On ? "catalog.p7d.table.online" : "catalog.p7d.table.off")) { From = ColumnFrom.M, State = true },
+        ];
+        return new Table<Route>(Plain, columns, "catalog.empty.title")
+        {
+            LabelKey = "catalog.p7d.table.label",
+            Explorer = true,
+            Selection = new TableSelection<Route>(Here, "route", static (ref Html h, Route r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
+            Actions = static (ref Html h, Route r) => RowAction.Link(ref h, "/base/catalog#", r.Id, "", "common.edit", Ic.Edit),
         };
         // end
     }
@@ -121,6 +154,19 @@ internal static partial class CatalogueExamples
         ];
         Route[] rows = [.. Plain, new(RouteId(14), "blog.example.com", "192.0.2.13:2368", true), new(RouteId(15), "mail.example.com", "192.0.2.14:25", true)];
         return new Card(null, new Table<Route>(rows, columns, "catalog.empty.title") { LabelKey = "catalog.p7d.table.label", Variant = ListVariant.Table }) { Flush = true };
+        // end
+    }
+    [Example("Lists", "Explorer table that keeps its title", "Opt-in per column, nothing changes for a table that does not set it: KeepWide on the first column keeps the title at 14rem or more however many fixed-width columns stand beside it (without it the title can shrink toward nothing); Priority = ColumnPriority.Medium or Low on the other columns folds them away on a narrower panel (below 900 or 1100 px) before the title is squeezed. PhoneText gives a column its own short text in the second line of a phone row (here the address without its port; a progress column writes \"45 %\"); null writes the cell as on a wide table.", typeof(ColumnPriority))]
+    private static IComponent ExplorerKeepWideExample()
+    {
+        // show
+        Column<Route>[] columns =
+        [
+            new("catalog.p7d.table.name", static (ref Html h, Route r) => h.Text(r.Name)) { KeepWide = true },
+            new("catalog.p7d.table.target", static (ref Html h, Route r) => h.Text(r.Target)) { Width = ColumnWidth.Medium, Priority = ColumnPriority.Low, PhoneText = static r => r.Target.Split(':')[0] },
+            new("catalog.p7d.table.state", static (ref Html h, Route r) => StateTag.Write(ref h, StateOf(r), r.On ? "catalog.p7d.table.online" : "catalog.p7d.table.off")) { State = true, Priority = ColumnPriority.Medium },
+        ];
+        return new Table<Route>(Plain, columns, "catalog.empty.title") { LabelKey = "catalog.p7d.table.label", Explorer = true };
         // end
     }
 }
