@@ -1,0 +1,64 @@
+
+
+
+/* ---------- DayList.css ---------- */
+/* The day list drawn by the server (DayList.cs, DayList.js): the look is the 0.x look (base.css .day-*). This file adds what real markup needs: a row that is a link, the plain check boxes of choosing,
+ * the "Earlier" and "Later" links and where the band sticks. What exists only with script shows through (scripting: enabled) from the first paint and holds its room (SHELL-02). */
+b-days { display: block; }
+@media (min-width: 900px) { .day-list { --day-top: 0px; } }
+.day-fragment { display: contents; }
+
+/* a row that is a link looks like the row that was a button in 0.x */
+a.day-row { text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { a.day-row:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); } }
+a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -3px; border-radius: var(--r-m); }
+
+/* the way on: real links; script takes the earlier days in place */
+.day-more { display: flex; justify-content: center; padding: var(--s3) 0; }
+.day-more .btn { max-width: 24rem; }
+
+/* choosing several rows: a plain check box in every row; the actions stand under the list */
+.day-tools { justify-content: flex-end; margin-bottom: var(--s2); display: none; }
+[data-select-for] { display: none; }                         /* the select button of a page's action bar needs script, as the list's own */
+.day-item.sel { display: flex; align-items: center; }
+.day-item.sel > .day-row { flex: 1 1 auto; width: auto; min-width: 0; }
+.day-check { flex: none; display: grid; place-items: center; padding-left: var(--s2); }
+.day-check:not(:has(.t-check)) { min-width: 26px; }     /* the place of a row that cannot be chosen is as wide as a check box (26 px of ring), so the rows keep their line */
+.day-item.sel:has(.t-check:checked) > .day-row { background: var(--accent-soft); }
+.day-bulk { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding-top: var(--s3); }
+@media (scripting: enabled) {
+  .day-tools { display: flex; }
+  [data-select-for] { display: inline-flex; }
+  .day-bulk { display: none; }
+  /* plain rows until "Select" is pressed */
+  b-days.has-select:not(.selecting) .day-check { display: none; }
+  b-days.selecting .day-item.sel > .day-row { cursor: pointer; }
+}
+/* an action bar that holds nothing but the select button is of no use without script */
+/* rows without a day: the label is a quiet word, there is no date to be "today" */
+.day.undated .day-label { color: var(--text-2); }
+
+/* dense on a wide screen (DayList.Dense): from 1100 px the days are ONE card, a day head is slim and a row is one line: mark, title, sub, the extra columns (fixed widths, so they line up), the amount at the end.
+ * Below that the extra cells are not shown. The columns are fixed classes (dc-n, dc-m, dc-w), no style attribute. */
+.day-dense .day-col { display: none; }
+@media (min-width: 1100px) {
+  .day-dense .day-days { gap: 0; background: var(--surface); border-radius: var(--r-card); box-shadow: var(--sh); overflow: clip; }
+  .day-dense .day { background: none; box-shadow: none; border-radius: 0; }
+  .day-dense .day-head { min-height: 32px; padding: var(--s1) var(--s4); background: var(--surface-1); }
+  .day-dense .day-rows { padding: 0; }
+  .day-dense .day-item + .day-item::before { left: var(--s4); right: var(--s4); }
+  .day-dense .day-row { gap: var(--s3); min-height: 40px; padding: var(--s1) var(--s4); }
+  .day-dense .day-lead.has-mark { width: 28px; height: 28px; }
+  .day-dense .day-lead .avatar.av-row { width: 28px; height: 28px; font-size: var(--text-xs); }
+  .day-dense .day-lead .avatar.av-row .icon { width: 16px; height: 16px; }
+  .day-dense .day-text { display: contents; }
+  .day-dense .day-title { flex: 1.1 1 0; min-width: 0; }
+  .day-dense .day-sub { flex: 1.6 1 0; min-width: 0; }
+  .day-dense .day-sub-low { display: none; }
+  .day-dense .day-col { display: flex; align-items: center; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--text-s); }
+  .day-dense .day-col > .badge { display: block; min-width: 0; max-width: 100%; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }     /* a long name ends in an ellipsis, the pill stays whole */
+  .day-dense .day-col.dc-n { width: 6em; }
+  .day-dense .day-col.dc-m { width: 7.5em; }
+  .day-dense .day-col.dc-w { width: 10em; }
+  .day-dense .day-amount { width: 8.5em; display: flex; justify-content: flex-end; }
+}

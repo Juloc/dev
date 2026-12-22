@@ -21,11 +21,29 @@ probe_sweep() {
   return 0
 }
 
-# prints the arguments for docker run: the labels and a tmpfs at every volume path of the image (pulled first when missing)
+# prints the arguments for docker run: the labels and a tmpfs at every volume path of the image (pulled first when missing).
+# Callers write MSYS_NO_PATHCONV=1 before their docker run: in Git Bash on Windows the tmpfs path (/var/lib/...) would else be rewritten to C:/...; only on that line, because dotnet needs the converted paths.
 probe_args() {
   local image="$1" kind="$2" v out
   out="--label base.probe=$kind --label base.probe.pid=$$"
-  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null 2>&1 || return 1
+  probe_pull "$image" || return 1
   for v in $(docker image inspect "$image" --format '{{range $k, $_ := .Config.Volumes}}{{$k}} {{end}}'); do out="$out --tmpfs $v"; done
   printf '%s' "$out"
+}
+
+# makes sure an official image (postgres:18) is on this machine: from Docker Hub, or, when Docker Hub refuses (it throttles the GitHub runners:
+# 429, then "authentication required"), the same official image from the public mirrors of Amazon ECR and Google, tagged with its Docker Hub name
+probe_pull() {
+  local image="$1" mirror
+  docker image inspect "$image" >/dev/null 2>&1 && return 0
+  docker pull -q "$image" >/dev/null 2>&1 && return 0
+  case "$image" in */*) ;; *)
+    for mirror in public.ecr.aws/docker/library mirror.gcr.io/library; do
+      if docker pull -q "$mirror/$image" >/dev/null 2>&1 && docker tag "$mirror/$image" "$image"; then
+        echo "note: $image came from the mirror $mirror (Docker Hub refused the pull)" >&2; return 0
+      fi
+    done ;;
+  esac
+  echo "the image $image could not be pulled from Docker Hub or its mirrors" >&2
+  return 1
 }

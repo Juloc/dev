@@ -10,7 +10,7 @@ namespace Base.Data;
 /// <c>BEGIN</c> is not a trip of its own: the driver (Npgsql 10) writes it into the same send as the first command of the transaction, and so it does the reset of a
 /// pooled connection (<c>DISCARD ALL</c>); both were seen on the wire (docs/DECISIONS.md, 1.0 step 3).
 /// </summary>
-public sealed class SqlTx : IBatchSender, IAsyncDisposable
+public sealed class SqlTx : ISqlRead, IBatchSender, IAsyncDisposable
 {
     private readonly NpgsqlConnection _conn;
     private NpgsqlTransaction? _tx;
@@ -28,6 +28,14 @@ public sealed class SqlTx : IBatchSender, IAsyncDisposable
     /// disposed through this view. For a hook that must run in the same transaction as a change the store makes.
     /// </summary>
     public static SqlTx Over(NpgsqlConnection conn, NpgsqlTransaction tx) => new(conn, tx) { _borrowed = true };
+
+    /// <summary>
+    /// The connection and the transaction of a view made by <see cref="Over"/> (decision 867): for a hook whose app runs its writes through a data layer of its own (Jularr's backend) and must still commit or roll back
+    /// with the change of the base. The owner of the transaction keeps it: never commit, roll back or dispose either of them, and leave the connection as it was found (a setting changed with <c>set_config(..., true)</c>
+    /// is put back before the hook returns). Statements run on it are not counted here. Not for a transaction this view owns (<see cref="BeginAsync"/>): that throws.
+    /// </summary>
+    public (NpgsqlConnection Connection, NpgsqlTransaction Transaction) Borrowed =>
+        _borrowed && _tx is { } tx ? (_conn, tx) : throw new InvalidOperationException("Only a view of a transaction somebody else owns (SqlTx.Over) hands out its connection.");
 
     public int Trips { get; private set; }
     public int Statements { get; private set; }

@@ -7,7 +7,7 @@ internal static partial class CatalogueExamples
 {
     // ---- Lists ----
 
-    [Example("Lists", "Chips", "A row of filter chips. Each chip is a link, so the choice lives in the address and works without script. One choice links each chip to its own value; several choices link each chip to the state with itself switched.", typeof(Chips), typeof(Chip))]
+    [Example("Lists", "Chips", "A row of filter chips (a chip may carry a tone: ok, warn or danger; a row may wrap on a phone with Wrap instead of swiping). Each chip is a link, so the choice lives in the address and works without script. One choice links each chip to its own value; several choices link each chip to the state with itself switched.", typeof(Chips), typeof(Chip))]
     private static IComponent ChipsExample()
     {
         // show
@@ -16,12 +16,27 @@ internal static partial class CatalogueExamples
             new Chips("catalog.p7a.chips.label",
                 new Chip(Chips.Pick("/base/catalog", "kind", null), null, On: false, Text: "All"),
                 new Chip(Chips.Pick("/base/catalog", "kind", "invoice"), null, On: true, Text: "Invoices"),
-                new Chip(Chips.Pick("/base/catalog", "kind", "receipt"), null, Text: "Receipts", IconName: Ic.Bookmark)),
+                new Chip(Chips.Pick("/base/catalog", "kind", "receipt"), null, Text: "Receipts", IconName: Ic.Bookmark),
+                new Chip(Chips.Pick("/base/catalog", "kind", "open"), null, Text: "Receipts of the last financial year that still wait for a booking by the office")),
             new Chips("catalog.p7a.chips.label",
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "pdf"), null, On: true, Text: "PDF"),
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "csv"), null, On: true, Text: "CSV"),
                 new Chip(Chips.Toggle("/base/catalog", "type", chosen, "xml"), null, Text: "XML"),
-                new Chip("/base/catalog", null, Text: "+ Model", Add: true))).Class("stack");
+                new Chip("/base/catalog", null, Text: "+ Model", Add: true)),
+            new Chips("catalog.p7a.chips.label",
+                new Chip("/base/catalog", null, Text: "Torrent · no VPN tunnel", IconName: Ic.Alert, Tone: "warn"),
+                new Chip("/base/catalog", null, Text: "Usenet · connected", IconName: Ic.Check, Tone: "ok"),
+                new Chip("/base/catalog", null, Text: "Download client unreachable", IconName: Ic.XCircle, Tone: "danger")) { Wrap = true }).Class("stack");
+        // end
+    }
+
+    [Example("Lists", "Toggle chip", "One chip that is a choice on or off (\"show the family\"): a link to the page's own address with this one choice switched and every other value kept (a search, another chip), so each press flips only its own name. Make it with ToggleChip.For(page, name, labelKey) from the request; it needs no form and works without script. On is drawn with the class on and said to a screen reader in words, not with aria-pressed.", typeof(ToggleChip))]
+    private static IComponent ToggleChipExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new ToggleChip("/base/catalog?q=tea&family=1", "catalog.toggle_chip.family", on: false) { IconName = Ic.User },
+            new ToggleChip("/base/catalog?q=tea", "catalog.toggle_chip.family", on: true) { IconName = Ic.User }).Class("cluster");
         // end
     }
 
@@ -62,12 +77,29 @@ internal static partial class CatalogueExamples
             Keep = [("sort", "new")],
             Filters = [new ToolbarFilter("/base/catalog", "catalog.p7a.toolbar.status", Ic.Sliders, Count: 2)],
             Chips = [new ToolbarChip("Paid", "/base/catalog"), new ToolbarChip("", "/base/catalog", "catalog.p7a.toolbar.from", [("date", "1 Nov 2026")])],
-            Menu = new Menu("catalog.p7a.toolbar.more", MenuItem.Link("catalog.p7a.menu.sort_new", "/base/catalog", current: true), MenuItem.Link("catalog.p7a.menu.sort_old", "/base/catalog")),
+            Menu = new Menu("catalog.p7a.toolbar.more", MenuItem.Link("catalog.p7a.menu.sort_new", Here, current: true), MenuItem.Link("catalog.p7a.menu.sort_old", Here)),
         };
         // end
     }
 
-    [Example("Lists", "Folding card", "A card whose head opens its body. It is the browser's own details element: it opens by mouse, touch and keyboard with no script, and a screen reader hears it as expanded or collapsed. Actions in the head work without opening it.", typeof(FoldCard))]
+    [Example("Lists", "Filter bar", "The bar above a list with real filters: the search and, in the same row, a choice (a dropdown), a range of two dates, a yes or no and several choices in one dropdown with check boxes. It is a form with method get, so every filter lives in the address and works without script; the x of an active filter and Reset filters (written only while something is filtered) are links that keep the other parts of the address. Where the row does not fit (a phone, a narrow column) it is behind one Filter (n) button that opens a sheet. Every label stands above its control; when the controls do not fit the width of the bar, it becomes the phone mode.", typeof(FilterBar), typeof(FilterItem), typeof(FilterKind), typeof(DateRange))]
+    private static IComponent FilterBarExample()
+    {
+        // show
+        return new FilterBar("catalog.p7a.toolbar.label", "/base/catalog", [
+            FilterItem.Select("state", "catalog.filterbar.state", [new("all", "catalog.filterbar.all"), new("open", "catalog.filterbar.open")], "open", "all"),
+            FilterItem.Range("from", "to", "catalog.filterbar.due", "2026-12-01", ""),
+            FilterItem.Toggle("due", "catalog.filterbar.only_due", false),
+            FilterItem.Multi("created", "catalog.filterbar.created", [new("week", "catalog.filterbar.week", true), new("older", "catalog.filterbar.older")]),
+        ])
+        {
+            SearchPlaceholderKey = "catalog.p7a.toolbar.search",
+            Keep = [("sort", "new")],
+        };
+        // end
+    }
+
+    [Example("Lists", "Folding card", "A card whose head opens its body. It is the browser's own details element: it opens by mouse, touch and keyboard with no script, and a screen reader hears it as expanded or collapsed. Actions in the head work without opening it, and Values (figures of the whole card, such as a sum per currency) stay in the head when it is folded.", typeof(FoldCard))]
     private static IComponent FoldCardExample()
     {
         // show
@@ -76,6 +108,7 @@ internal static partial class CatalogueExamples
             {
                 SubKey = "catalog.p7a.fold.sub",
                 Lead = new Ring(3, 4),
+                Values = new Text("1,240.50 EUR · 80.00 USD"),
                 Actions = [new LinkButton("/base/catalog", "catalog.p7a.fold.action", ButtonKind.Quiet) { IconName = Ic.Right }],
             },
             new FoldCard("catalog.p7a.fold.title", new El(Tag.P, new T("catalog.p7a.fold.text")).Class("muted")) { Open = true }).Class("stack");
@@ -133,7 +166,7 @@ internal static partial class CatalogueExamples
             MenuItem.Link("catalog.p7a.menu.rename", "/base/catalog", Ic.Edit),
             MenuItem.Link("catalog.p7a.menu.share", "/base/catalog", Ic.Copy),
             MenuItem.Separator(),
-            MenuItem.Post("catalog.p7a.menu.delete", "/base/catalog", Ic.Trash, danger: true)) { AlignStart = true };
+            MenuItem.Post("catalog.p7a.menu.delete", Here, Ic.Trash, danger: true)) { AlignStart = true };
         // end
     }
 
@@ -141,7 +174,7 @@ internal static partial class CatalogueExamples
     private static IComponent SplitButtonExample()
     {
         // show
-        return new Form("/base/catalog", new SplitButton(
+        return new Form(Here, new SplitButton(
             new SplitChoice("catalog.p7a.split.save_apply", Name: "do", Value: "apply", IconName: Ic.Check),
             new SplitChoice("catalog.p7a.split.save", Name: "do", Value: "save", IconName: Ic.Check),
             new SplitChoice("catalog.p7a.split.discard", Href: "/base/catalog", IconName: Ic.Trash, Danger: true))) { Layout = "" };
@@ -153,9 +186,9 @@ internal static partial class CatalogueExamples
     {
         // show
         return new El(Tag.Div,
-            new PostButton("/base/catalog", "catalog.postbutton.resume") { IconName = Ic.Refresh, Kind = ButtonKind.Tonal, Fields = [("id", "42"), ("next", "/base/catalog")] },
-            new PostButton("/base/catalog", "catalog.postbutton.take_back") { Name = "do", Value = "take-back" },
-            new PostButton("/base/catalog", "catalog.postbutton.forget") { Kind = ButtonKind.QuietDanger, IconName = Ic.Trash, ConfirmHref = "/base/catalog" }).Class("cluster");
+            new PostButton(Here, "catalog.postbutton.resume") { IconName = Ic.Refresh, Kind = ButtonKind.Tonal, Fields = [("id", "42"), ("next", "/base/catalog")] },
+            new PostButton(Here, "catalog.postbutton.take_back") { Name = "do", Value = "take-back" },
+            new PostButton(Here, "catalog.postbutton.forget") { Kind = ButtonKind.QuietDanger, IconName = Ic.Trash, ConfirmHref = "/base/catalog" }).Class("cluster");
         // end
     }
 
@@ -164,10 +197,44 @@ internal static partial class CatalogueExamples
     {
         // show
         return new El(Tag.Div,
-            new TickButton("/base/catalog", done: false, "catalog.p7a.tick.label"),
-            new TickButton("/base/catalog", done: false, "catalog.p7a.tick.named") { LabelValues = [("title", "Clean the bathroom")] },
-            new TickButton("/base/catalog", done: true, "catalog.p7a.tick.undo") { DoneAction = "/base/catalog", LabelValues = [("title", "Clean the bathroom")] },
+            new TickButton(Here, done: false, "catalog.p7a.tick.label"),
+            new TickButton(Here, done: false, "catalog.p7a.tick.named") { LabelValues = [("title", "Clean the bathroom")] },
+            new TickButton(Here, done: true, "catalog.p7a.tick.undo") { DoneAction = Here, LabelValues = [("title", "Clean the bathroom")] },
             new TickRowsDemo()).Class("cluster");
+        // end
+    }
+
+    [Example("Parts with script", "Post and swap", "A form that posts in the background and swaps named parts of the page in place (decision 731). Name the parts with SwapParts on a Form or a TickButton and mark them with SwapPart (a name in data-swap that the server writes, the same on every load). With script a submit posts the same body (the form token stays in it), follows the redirect, replaces each part the answer and the page both carry, keeps the scroll place and the focus, shows the toast the answer carries (its Undo swaps too), takes over the menu's counts and says the toast in a polite live region. On a fault it sends the form the plain way, or opens the page the post led to; it never posts twice. Without script it is a plain form that posts and leads back (PAGE-01). Press the button: the count changes, the page does not reload.", typeof(Swap), typeof(SwapPart))]
+    private static IComponent SwapExample()
+    {
+        // show
+        string[] parts = ["catalog-clock"];
+        return new El(Tag.Div,
+            new SwapPart("catalog-clock", new ClockDemo()),
+            new Form(Catalogue.Here("hint=counts"), new Button("catalog.swap.refresh", ButtonKind.Tonal)) { SwapParts = parts, Layout = "" },
+            new TickButton(Here, done: false, "catalog.swap.tick") { SwapParts = parts }).Class("stack");
+        // end
+    }
+
+    [Example("Dialogs", "Bottom sheet", "A sheet over its page that a link opens by the address (decision 732). The link is a plain a href=\"#id\" (BottomSheet.Opener(id), or an AddBar): the sheet shows by :target, the scrim is a link back to #, the page behind is locked. On a phone the card rises from the bottom edge over the pill, with room for the safe area; from 600 px it is a centred card like a dialog. Works without script; with script Escape closes it, the focus goes into it and back to the link, the scroll place stays, and a Swap form inside it closes it after a good post. Put the sheet outside the parts a form swaps.", typeof(BottomSheet))]
+    private static IComponent BottomSheetExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new LinkButton(BottomSheet.Opener("catalog-sheet"), "catalog.sheet.open", ButtonKind.Tonal),
+            new BottomSheet("catalog-sheet", "catalog.sheet.title",
+                new Form(Here, new Button("catalog.sheet.send", ButtonKind.Primary)) { Layout = "" })).Class("stack");
+        // end
+    }
+
+    [Example("Actions", "Add bar", "One wide link with a round plus and a label that opens a BottomSheet (Todo's add bar): fixed above the floating pill on a phone with room kept under the page for it, a plain bar in the page on a wide window. It writes only the link, so write the BottomSheet of the same id beside it. Here it stands in the flow so the catalogue stays readable.", typeof(AddBar))]
+    private static IComponent AddBarExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new AddBar("catalog-add", "catalog.addbar.label"),
+            new BottomSheet("catalog-add", "catalog.addbar.label",
+                new Form(Here, new Button("catalog.sheet.send", ButtonKind.Primary)) { Layout = "" })).Class("stack");
         // end
     }
 
@@ -189,8 +256,20 @@ internal static partial class CatalogueExamples
     {
         // show
         var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "days", ["days"] = "" }, new Dictionary<string, string> { ["days"] = "required" }, focus: false);
-        return new Form("/base/catalog", new CheckList("days", "catalog.p7a.checks.label", failed, [new("mon", "catalog.p7a.checks.mon", true), new("tue", "catalog.p7a.checks.tue"), new("wed", "catalog.p7a.checks.wed")]),
+        return new Form(Here, new CheckList("days", "catalog.p7a.checks.label", failed, [new("mon", "catalog.p7a.checks.mon", true), new("tue", "catalog.p7a.checks.tue"), new("wed", "catalog.p7a.checks.wed")]),
             new Button("catalog.hint.try", ButtonKind.Tonal)) { Id = "days" };
+        // end
+    }
+
+    [Example("Forms", "Range with two ends", "A range from and to: a set-in track with the chosen span in the accent colour and two knobs, and under it two number fields (From, To) that post under their own names. Without script the two fields work alone; with script the knobs and the fields follow each other (arrow keys on a knob), from never goes above to. FormRange.Read gives the posted ends kept inside the range and swapped when crossed.", typeof(FormRange))]
+    private static IComponent FormRangeExample()
+    {
+        // show
+        var state = FormState.Empty;
+        return new Form(Here,
+            new FormRange("year_from", "year_to", "catalog.range.year", state, 1950, 2026, 1990, 2010),
+            new FormRange("rating_from", "rating_to", "catalog.range.rating", state, 0, 10, 0, 10) { HintKey = "catalog.range.hint" },
+            Button.Primary("common.save"));
         // end
     }
 
@@ -213,8 +292,120 @@ internal static partial class CatalogueExamples
         // show
         var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "second", ["amount"] = "500" }, new Dictionary<string, string> { ["amount"] = "out_of_range" }, focus: false);
         return new El(Tag.Div,
-            new Form("/base/catalog", new FormControl("title", "catalog.field.title", failed, start: "Kept as it was"), new Button("common.save")) { Id = "first" },
-            new Form("/base/catalog", new FormControl("amount", "catalog.field.amount", failed, ControlKind.Number).Range("0", "100"), new Button("common.save")) { Id = "second" }).Class("stack");
+            new Form(Here, new FormControl("title", "catalog.field.title", failed, start: "Kept as it was"), Button.Primary("common.save")) { Id = "first" },
+            new Form(Here, new FormControl("amount", "catalog.field.amount", failed, ControlKind.Number).Range("0", "100"), Button.Primary("common.save")) { Id = "second" }).Class("stack");
+        // end
+    }
+
+    [Example("Forms", "Head field", "A value in the head that is its own field; Note holds its hint and error.", typeof(HeadField))]
+    private static IComponent HeadFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "head", ["total"] = "12,5x" }, new Dictionary<string, string> { ["total"] = "invalid" }, focus: false);
+        var f = new HeadField("total", "catalog.field.amount", failed) { FormId = "head", Suffix = "€" };
+        return new El(Tag.Div, new Form(Here) { Id = "head" }, new RowList(new ListRow(null, new T("catalog.hf.title"), null, f.Input)), f.Note).Class("stack");
+        // end
+    }
+
+    [Example("Building blocks", "Money", "An amount the app has formatted: tabular figures, never wrapped; In is the income colour, Zero is quiet. Sub is a line under it, at its end.", typeof(Money), typeof(MoneyTone))]
+    private static IComponent MoneyExample()
+    {
+        // show
+        return new El(Tag.Div, new Money("+2.410,00 €", MoneyTone.In), new Money("-9,99 €", MoneyTone.Out), new Money("0,00 €", MoneyTone.Zero),
+            new Money("-640,00 €") { Sub = new T("catalog.money.sub") }).Class("stack");
+        // end
+    }
+
+    [Example("Building blocks", "Badge with a text", "A badge or a category badge with a ready text of the page (a guessed category is italic), and a quiet mark for a side column.", typeof(Badge), typeof(QuietMark))]
+    private static IComponent BadgeTextExample()
+    {
+        // show
+        string[] items = ["Groceries", "Fuel"];
+        Column<string>[] columns =
+        [
+            new("catalog.p7d.table.name", static (ref Html h, string s) => Badge.CategoryText(ref h, s, 3, guess: s == "Fuel")),
+            new("catalog.p7d.table.target", static (ref Html h, string s) => new QuietMark("Contract 4711 of the energy supplier " + s).Write(ref h)),
+        ];
+        return new Table<string>(items, columns, "catalog.empty.title") { LabelKey = "catalog.p7d.table.label" };
+        // end
+    }
+
+    [Example("Building blocks", "Language flags", "The languages of something as small flags in a row (16 px): a flag alone says the sound is in that language, a flag with a small CC mark says there are subtitles only (LanguageFlag(language, Audio)). The app passes the language (ISO 639-1: de, en, ja ...); the country is chosen by the part: en is the United Kingdom, or the United States, Canada, Australia, New Zealand, Ireland and India when Region says so; pt is Portugal or Brazil, es Spain or Mexico, zh China, Taiwan or Hong Kong by region. A language without a country in the part stands as its quiet upper-case code. A screen reader hears \"German (audio)\" or \"English (subtitles)\" (texts langname.xx, langflags.audio, langflags.subtitles); the flags are decoration. Here: German sound with English subtitles, Japanese sound, American English and an unknown code.", typeof(LanguageFlags), typeof(LanguageFlag))]
+    private static IComponent LanguageFlagsExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new LanguageFlags(new LanguageFlag("de"), new LanguageFlag("en", Audio: false)),
+            new LanguageFlags(new LanguageFlag("ja")),
+            new LanguageFlags(new LanguageFlag("en")) { Region = "us" },
+            new LanguageFlags(new LanguageFlag("xx"), new LanguageFlag("pt", Audio: false)) { Region = "br", Width = 24 }).Class("cluster");
+        // end
+    }
+
+    [Example("Building blocks", "Flag", "The flag of a country from an ISO 3166-1 alpha-2 code in any case: a small image of the base's own SVG files (no flag emoji, so it also shows on Windows) with width and height set, lazy loading, a rounded corner and a hairline edge so a white flag shows on white. The alt is the name of the country in the page language when the system has names, else the code (Label gives the app's own name). An unknown code stands as quiet text, an empty one writes nothing.", typeof(Flag))]
+    private static IComponent FlagExample()
+    {
+        // show
+        return new El(Tag.Div, new Flag("de"), new Flag("FR"), new Flag("jp"), new Flag("us") { Width = 32 }, new Flag("BR") { Label = "Brazil" }, new Flag("gb"), new Flag("zz")).Class("cluster");
+        // end
+    }
+
+    [Example("Building blocks", "Day balance", "The balance at the end of a day: quiet when it is only expected (the app puts the word in the text), with a warning icon and its words when something is wrong.", typeof(DayEndAmount))]
+    private static IComponent DayEndAmountExample()
+    {
+        // show
+        return new El(Tag.Div, new DayEndAmount("1.204,50 €", MoneyTone.Plain), new DayEndAmount("expected 310,00 €", MoneyTone.Plain, expected: true),
+            new DayEndAmount("-85,20 €", MoneyTone.Out, alertText: "The account is overdrawn")).Class("stack");
+        // end
+    }
+
+    [Example("Building blocks", "Widget grid", "The widgets of a start page: one column on a phone, two from 900 px; Span 2 spans both; a widget that writes nothing takes no room.", typeof(WidgetGrid))]
+    private static IComponent WidgetGridExample()
+    {
+        // show
+        return new WidgetGrid(
+            (1, new Card("catalog.nav.open", new El(Tag.P, new Text("One column.")))),
+            (1, new Card("catalog.nav.done", new El(Tag.P, new Text("The other.")))),
+            (1, new El(Tag.Span)),
+            (2, new Card("catalog.nav.all", new El(Tag.P, new Text("Both columns.")))));
+        // end
+    }
+
+    [Example("Building blocks", "More link", "A quiet small link with a trailing icon under a widget: the way on to the whole list.", typeof(MoreLink))]
+    private static IComponent MoreLinkExample()
+    {
+        // show
+        return new MoreLink("/base/catalog", "catalog.nav.all");
+        // end
+    }
+
+    [Example("Building blocks", "Arrow link", "An inline underlined link with an arrow inside a sentence.", typeof(ArrowLink))]
+    private static IComponent ArrowLinkExample()
+    {
+        // show
+        return new El(Tag.P, new Text("Spent less than planned, "), new ArrowLink("/base/catalog", new T("catalog.nav.all")));
+        // end
+    }
+
+    [Example("Building blocks", "Day lead", "A short day label at the start of a row with a fixed least width, so the texts after it line up.", typeof(DayLead))]
+    private static IComponent DayLeadExample()
+    {
+        // show
+        var today = new DateOnly(2026, 1, 5);
+        return new RowList(
+            new ListRow(new DayLead(today, today), new T("catalog.nav.open"), null),
+            new ListRow(new DayLead(today.AddDays(-9), today), new T("catalog.nav.done"), null));
+        // end
+    }
+
+    [Example("Forms", "Marked field", "A text field whose recognised words an app's script can mark (a quiet highlight under the typed text), with an empty chip row under it for the same script (Chips). The script answers the event \"marks\" on the field: detail = { text, marks: [] }, a listener pushes { from, length }; the base paints the ranges, and the app fills the row with button.chip. Without a listener, as here (the catalogue has no place for an example's own script), it is a plain field; Rows above 1 makes a textarea.", typeof(MarkedField))]
+    private static IComponent MarkedFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "mf-one", ["task"] = "Pay the rent #home" }, new Dictionary<string, string> { ["task"] = "invalid" }, focus: false);
+        return new El(Tag.Div,
+            new Form(Here, new MarkedField("task", "catalog.mf.label", failed) { Id = "mf-task", PlaceholderKey = "catalog.mf.placeholder", MaxLength = 400, Required = true, Chips = true }, Button.Primary("common.save")) { Id = "mf-one" },
+            new Form(Here, new MarkedField("notes", "catalog.mf.label") { Id = "mf-notes", Rows = 2, PlaceholderKey = "catalog.mf.placeholder" }, Button.Primary("common.save")) { Id = "mf-two" }).Class("stack");
         // end
     }
 
@@ -231,17 +422,42 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Shown when", "A block of fields that shows only while a chosen radio, segmented, tile or select option (or a ticked box) is picked, with no script: the controls mark their options, static CSS hides the block. Nest two for AND, give several values for OR, `Not` for the other way. No required fields inside; a browser without :has shows every block, so the server ignores what does not apply.", typeof(ShownWhen))]
+    private static IComponent ShownWhenExample()
+    {
+        // show
+        var state = FormState.New();
+        var how = new[] { new Choice("home", "catalog.shown.home"), new Choice("domain", "catalog.shown.domain") };
+        return new Form(Here,
+            new FormSegmented("how", "catalog.shown.label", state, how, start: "home"),
+            new ShownWhen(state, "how", ["home"], new FormControl("folder", "catalog.shown.home_field", state)),
+            new ShownWhen(state, "how", ["domain"], new FormControl("domain", "catalog.shown.domain_field", state)),
+            new Button("catalog.sheet.send", ButtonKind.Primary));
+        // end
+    }
+
     // ---- Messages ----
 
     [Example("Messages", "Flash", "An event in place: the content lights up briefly when the page is shown, then fades. Use it instead of a toast for what just happened on the page, such as the row a person added.", typeof(Flash))]
     private static IComponent FlashExample()
     {
         // show
-        return new Flash(new Notice("ok", new T("catalog.p7a.flash.text")));
+        return new Flash(Notice.Ok("catalog.p7a.flash.text"));
         // end
     }
 
     // ---- Icons and marks ----
+
+    [Example("Icons and marks", "Gallery", "Pictures of THIS server in fixed-size thumbnails (KIT-04, decision 824): each with its caption as plain text under it, cropped to cover, lazy; with a full-size address a thumbnail and its caption are one link you can reach by keyboard. A path that is not of this server (a URL, \"//host\", a backslash, \"..\") is refused with an exception; at most 24 pictures. The host stores a picture re-encoded (IconImage) and serves it from its own origin. The same rule holds for AppEntry.ImageHref and AppLead.Image.", typeof(Gallery), typeof(GalleryItem))]
+    private static IComponent GalleryExample()
+    {
+        // show
+        return new Gallery(
+            new GalleryItem("/icon-192.png", "Start page", "/icon-512.png"),
+            new GalleryItem("/icon-192.png", "Settings", "/icon-512.png"),
+            new GalleryItem("/icon-192.png", "A picture without a link"));
+        // end
+    }
 
     [Example("Icons and marks", "Avatar", "A round mark for who or what a row is about: a symbol on the soft colour of a category, or the first letter of a name. A picture is shown as it is; the shape is round or square (one list never mixes them), the size small, row or head.", typeof(Avatar), typeof(AvatarSize))]
     private static IComponent AvatarExample()
@@ -279,6 +495,17 @@ internal sealed class TickRowsDemo : IComponent
     public void Write(ref Html h)
     {
         foreach (var title in (string[])["Write the report", "Call back"])
-            TickButton.Write(ref h, "/base/catalog", done: false, "catalog.p7a.tick.named", labelValues: [("title", title)]);
+            TickButton.Write(ref h, Catalogue.Here(), done: false, "catalog.p7a.tick.named", labelValues: [("title", title)]);
+    }
+}
+
+/// <summary>The part of the swap demo: how many times the server has written it, so a swap can be seen without a reload.</summary>
+internal sealed class ClockDemo : IComponent
+{
+    private static int _writes;
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.P); h.Class("muted"u8); h.T("catalog.swap.written", ("count", Interlocked.Increment(ref _writes))); h.Close(Tag.P);
     }
 }
