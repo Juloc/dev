@@ -376,6 +376,12 @@
   --glass-key: var(--glass-line), var(--glass-lift);                                   /* a key of glass on a picture: the ring and the lift */
   --ring-pick: 0 0 0 calc(3px / var(--k)) var(--accent-ink), var(--lift-3);          /* the window chosen in the app switcher */
   --raised-tag: var(--ring-tone), var(--raised-small);                                /* a tag and a banner: the border in its tone and a small raised edge of its own tinted fill */
+  /* the step timeline: the running mark with its glow, the running and the failed step, the result line */
+  --raised-step-glow: var(--raised), 0 0 0 5px color-mix(in oklab, var(--accent) 16%, transparent);
+  --raised-step-run: var(--raised), inset 0 0 0 1.5px color-mix(in oklab, var(--accent) 45%, transparent);
+  --raised-step-fail: var(--raised), inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 50%, transparent);
+  --raised-result-ok: var(--raised-small), inset 0 0 0 1.5px color-mix(in oklab, var(--tile-ok) 55%, transparent);
+  --raised-result-fail: var(--raised-small), inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 50%, transparent);
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -418,7 +424,7 @@
 
 /* elevation: none has no shadow at all; soft is the look as it stands above; strong gives the coloured shadows more weight (the same materials, deeper falls) */
 :root[data-elevation="none"] { --sh: none; --shadow-1: none; --shadow-field: none; --shadow-float: none; --shadow-card: none; --shadow-3: none; --plate: none; --plate-float: none; --set-in: none; }
-:root[data-elevation="none"] :is(*, ::before, ::after) { --raised: none; --raised-small: none; --raised-down: none; --raised-line: none; --raised-tag: var(--ring-tone); --raised-halo: 0 0 0 6px var(--accent-soft); --raised-chosen: 0 0 0 2px var(--accent); --raised-swatch: 0 0 0 2px var(--surface), 0 0 0 3px var(--line-strong); --raised-swatch-on: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); --raised-small-filled: inset 0 0 0 100vmax var(--own); }     /* a tag keeps its thin border: it is no shadow */
+:root[data-elevation="none"] :is(*, ::before, ::after) { --raised: none; --raised-small: none; --raised-down: none; --raised-line: none; --raised-tag: var(--ring-tone); --raised-halo: 0 0 0 6px var(--accent-soft); --raised-chosen: 0 0 0 2px var(--accent); --raised-swatch: 0 0 0 2px var(--surface), 0 0 0 3px var(--line-strong); --raised-swatch-on: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); --raised-small-filled: inset 0 0 0 100vmax var(--own); --raised-step-glow: 0 0 0 5px color-mix(in oklab, var(--accent) 16%, transparent); --raised-step-run: inset 0 0 0 1.5px color-mix(in oklab, var(--accent) 45%, transparent); --raised-step-fail: inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 50%, transparent); --raised-result-ok: inset 0 0 0 1.5px color-mix(in oklab, var(--tile-ok) 55%, transparent); --raised-result-fail: inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 50%, transparent); }     /* a tag keeps its thin border: it is no shadow */
 :root[data-elevation="soft"] { --shadow-1: none; }
 :root[data-elevation="strong"] {
   --m-lift: 1.4;
