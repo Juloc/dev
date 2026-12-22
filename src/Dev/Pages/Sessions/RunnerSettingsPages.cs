@@ -10,7 +10,7 @@ namespace Dev.Sessions;
 /// The link to the runner (OPS-03): its address, and the key. The address is a setting with a rule on the server (http or https with a host, nothing else) and is saved by its own service with a step-up; the key is made by the app on its own page and is never shown here, only whether one is set. Every wrong field is
 /// named at once (FORM-02). One Execute service reads the state on its own connection, so the page declares a budget (PERF-02).
 /// </summary>
-[Page("/settings/runner", DevPermissions.Runner, MaxBody = 4096, KeepOnStepUp = ["url"])]
+[Page("/settings/runner", DevPermissions.Runner, MaxBody = 4096)]
 [Budget(Calls = 3, Trips = 3, Kb = 100)]      // PERF-02: the Execute service ReadRunnerState reads the settings on its own connection
 public sealed class RunnerSettingsPage(SetRunnerUrl setUrl, ReadRunnerState state) : Page
 {
